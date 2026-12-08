@@ -17,7 +17,7 @@ function cleanTag(s) {
 }
 
 function relayLine(r) {
-  var tag = cleanTag([flagOf(r.country_code), r.city || r.country || r.country_code || "", r.label || ""].join(" "));
+  var tag = cleanTag([flagOf(r.country_code), r.country || "", r.city || "", r.label || ""].join(" "));
   var parts = [
     "vless=" + r.public_host + ":" + (r.public_port || 443),
     "method=none",
