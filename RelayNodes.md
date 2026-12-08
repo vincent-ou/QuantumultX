@@ -1,6 +1,6 @@
 # RelayNodes
 
-relays API 的 VLESS Reality Vision 节点，提取给 Quantumult X 用。快照时间：2026-12-08 21:05（Asia/Macau），共 16 个。节点会随 relay 心跳上下线，快照过期后重新提取或用动态解析。
+relays API 的 VLESS Reality Vision 节点，提取给 Quantumult X 用。快照时间：2026-12-08 21:20（Asia/Macau），共 16 个。节点会随 relay 心跳上下线，快照过期后重新提取或用动态解析。
 
 ## 静态订阅（直接加）
 
