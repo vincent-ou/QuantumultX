@@ -1,0 +1,5 @@
+# 易截图网页版 — 调试规则（配合 yijietuweb-debug.js 使用）
+[rewrite_local]
+^https://app\.1jietu\.link/v1/members/(me|me/heartbeat|types) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/yijietuweb-debug.js
+[mitm]
+hostname = app.1jietu.link
