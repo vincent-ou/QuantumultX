@@ -145,7 +145,7 @@ async function loginWithPassword(username, password) {
     console.log("喵喵iOS签到：密码登录成功，Cookie 已更新");
     return set;
   }
-  console.log("喵喵iOS签到：密码登录未拿到登录 Cookie，HTTP " + r.statusCode);
+  console.log("喵喵iOS签到：密码登录未拿到登录 Cookie，HTTP " + r.statusCode + "，响应片段：" + String(r.body || "").slice(0, 200));
   return null;
 }
 
@@ -215,7 +215,16 @@ async function signIn() {
     $done();
     return;
   }
-  const res = parseSignResult(r.body);
+  let res = parseSignResult(r.body);
+  if (!res.ok && /nonce|过期|失效|invalid/i.test(res.text)) {
+    // nonce 可能轮换：重新抓 nonce 再签一次
+    console.log("喵喵iOS签到：nonce 可能失效，重新抓取后重试");
+    const freshNonce = await fetchNonce(cookie);
+    if (freshNonce && freshNonce !== nonce) {
+      const r2 = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + freshNonce);
+      if (r2) res = parseSignResult(r2.body);
+    }
+  }
   if (res.ok) $prefs.setValueForKey(todayStr(), LAST_KEY);
   notify("喵喵iOS签到", res.ok ? "成功" : "失败", res.text);
   $done();
