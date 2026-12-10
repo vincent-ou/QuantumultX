@@ -9,7 +9,7 @@
 - 每天用账号密码登录一次（POST /user/login）；登录被点选验证码拦截时，改用已有会话保活
 - 域名逐个尝试：hgeme.com/.net/.org + 中文镜像域名（punycode）
 - 账号密码在 BoxJS「观影GYING登录」里填，只存本地；重写模式可抓 Cookie 备用
-- 站点对大陆 IP 不可用，分流需走海外节点（见 GuanYing.list）
+- 站点对大陆 IP 不可用，分流需走海外节点（添加 ProxyFilter.list 分流资源，策略选 proxy）
 
 [rewrite_local]
 ^https?:\/\/(www\.)?(hgeme\.(com|net|org)|xn--wcv59z\.com|xn--kivn76b41nnhi\.com|xn--10vr61a3xc5x3b\.com|xn--vcsx1ip8b8w4i\.com|xn--74qz10cqsltibh40akss\.com)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js
@@ -46,7 +46,7 @@ const UA_POOL = [
 const UA = UA_POOL[Math.floor(Math.random() * UA_POOL.length)];
 
 function notify(title, subtitle, body) {
-  $notify(title, subtitle, body);
+  if (typeof $notify !== "undefined") $notify(title, subtitle, body);
 }
 
 function sleep(ms) {
