@@ -21,6 +21,7 @@ function extractNonce(html) {
   if (!html) return null;
   const patterns = [
     /user_qiandao[^<>]{0,300}?nonce["']?\s*[:=]\s*["']([a-f0-9]{8,})["']/i,
+    /qiandao[^<>]{0,100}?nonce["']?\s*[:=]\s*["']([a-f0-9]{8,})["']/i,
     /nonce["']?\s*[:=]\s*["']([a-f0-9]{8,})["'][^<>]{0,300}?qiandao/i,
     /data-nonce=["']([a-f0-9]{8,})["']/i,
     /["']nonce["']\s*:\s*["']([a-f0-9]{8,})["']/i,
