@@ -10,7 +10,24 @@
    hostname = www.mmios.net
 */
 const COOKIE_KEY = "mmios_cookie";
+const LAST_KEY = "mmios_last_sign_date";
 const BASE = "https://www.mmios.net";
+const UA_POOL = [
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+];
+const UA = UA_POOL[Math.floor(Math.random() * UA_POOL.length)];
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function notify(title, sub, body) {
   if (typeof $notify !== "undefined") $notify(title, sub, body);
@@ -52,7 +69,7 @@ function httpGet(url, cookie) {
     $task.fetch({
       url: url,
       method: "GET",
-      headers: { "Cookie": cookie, "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" }
+      headers: { "Cookie": cookie, "User-Agent": UA }
     }).then((r) => resolve(r), () => resolve(null));
   });
 }
@@ -65,7 +82,7 @@ function httpPost(url, cookie, body) {
       headers: {
         "Cookie": cookie,
         "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+        "User-Agent": UA,
         "Referer": BASE + "/tuiguang"
       },
       body: body
@@ -74,6 +91,15 @@ function httpPost(url, cookie, body) {
 }
 
 async function signIn() {
+  if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
+    console.log("喵喵iOS签到：今日已签，跳过");
+    $done();
+    return;
+  }
+  // 防封：触发后随机延迟 1~30 分钟，避免每天同一秒请求
+  const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
+  console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
+  await sleep(delayMs);
   const cookie = $prefs.valueForKey(COOKIE_KEY);
   if (!cookie) {
     notify("喵喵iOS签到", "失败", "还没抓到 Cookie，先打开一次喵喵iOS 页面再等明天自动签到");
@@ -88,19 +114,27 @@ async function signIn() {
       nonce = extractNonce(r.body);
       if (nonce) break;
     }
+    await sleep(2000 + Math.floor(Math.random() * 4000));
   }
   if (!nonce) {
     notify("喵喵iOS签到", "失败", "页面里没找到 nonce，可能 Cookie 过期，打开喵喵iOS 重新登录后再试");
     $done();
     return;
   }
-  const r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
+  await sleep(1500 + Math.floor(Math.random() * 3500));
+  let r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
+  if (!r) {
+    // 防封：失败只重试一次，间隔随机，不轰炸
+    await sleep(30000 + Math.floor(Math.random() * 60000));
+    r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
+  }
   if (!r) {
     notify("喵喵iOS签到", "失败", "签到请求无响应");
     $done();
     return;
   }
   const res = parseSignResult(r.body);
+  if (res.ok) $prefs.setValueForKey(todayStr(), LAST_KEY);
   notify("喵喵iOS签到", res.ok ? "成功" : "失败", res.text);
   $done();
 }
