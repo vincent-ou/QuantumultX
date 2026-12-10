@@ -86,6 +86,35 @@
           "desc": "喵喵iOS 密码（只存本地）"
         }
       ]
+    },
+    {
+      "id": "GuanYing",
+      "name": "观影GYING登录",
+      "author": "Muse",
+      "descs_html": [
+        "填观影GYING 的账号（用户名或邮箱）和密码，脚本每天自动登录累计天数。",
+        "密码只存在你手机本地，不要发给别人。"
+      ],
+      "keys": [
+        "guanying_username",
+        "guanying_password"
+      ],
+      "settings": [
+        {
+          "id": "guanying_username",
+          "name": "账号",
+          "val": null,
+          "type": "input",
+          "desc": "观影用户名或邮箱（昵称不行）"
+        },
+        {
+          "id": "guanying_password",
+          "name": "密码",
+          "val": null,
+          "type": "input",
+          "desc": "观影密码（只存本地）"
+        }
+      ]
     }
   ],
   "author": "Muse",
