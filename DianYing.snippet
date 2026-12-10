@@ -1,0 +1,8 @@
+# 癫影 — 规则（配合 dianying.js 使用：抓 Cookie + 每日 08:15 自动签到，账号密码在 BoxJS 填）
+^https://m\.dian115\.com/api/portal/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/dianying.js
+
+[task_local]
+15 8 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/dianying.js, tag=癫影签到, enabled=true
+
+[mitm]
+hostname = m.dian115.com
