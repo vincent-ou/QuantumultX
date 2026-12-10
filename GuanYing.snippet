@@ -1,0 +1,11 @@
+# 观影GYING — 规则（配合 guanying.js 使用）
+# 说明：站点对大陆 IP 不可用，另需分流走海外节点（见 GuanYing.list 或手动加分流）
+
+[rewrite_local]
+^https?:\/\/(www\.)?(hgeme\.(com|net|org)|xn--wcv59z\.com|xn--kivn76b41nnhi\.com|xn--10vr61a3xc5x3b\.com|xn--vcsx1ip8b8w4i\.com|xn--74qz10cqsltibh40akss\.com)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js
+
+[task_local]
+5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js, tag=观影登录, enabled=true
+
+[mitm]
+hostname = www.hgeme.com, hgeme.com, www.hgeme.net, hgeme.net, www.hgeme.org, hgeme.org, xn--wcv59z.com, xn--kivn76b41nnhi.com, xn--10vr61a3xc5x3b.com, xn--vcsx1ip8b8w4i.com, xn--74qz10cqsltibh40akss.com
