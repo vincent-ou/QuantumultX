@@ -57,6 +57,35 @@
           "desc": "癫影登录密码（只存本地）"
         }
       ]
+    },
+    {
+      "id": "MiaomiaoIOS",
+      "name": "喵喵iOS签到",
+      "author": "Muse",
+      "descs_html": [
+        "填喵喵iOS 的账号和密码（先在喵喵个人中心给账号设密码），Cookie 失效时脚本自动重新登录。",
+        "密码只存在你手机本地，不要发给别人。不填也能用抓 Cookie 模式。"
+      ],
+      "keys": [
+        "mmios_username",
+        "mmios_password"
+      ],
+      "settings": [
+        {
+          "id": "mmios_username",
+          "name": "账号",
+          "val": null,
+          "type": "input",
+          "desc": "喵喵iOS 账号（邮箱或用户名）"
+        },
+        {
+          "id": "mmios_password",
+          "name": "密码",
+          "val": null,
+          "type": "input",
+          "desc": "喵喵iOS 密码（只存本地）"
+        }
+      ]
     }
   ],
   "author": "Muse",
