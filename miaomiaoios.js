@@ -11,6 +11,8 @@
 */
 const COOKIE_KEY = "mmios_cookie";
 const LAST_KEY = "mmios_last_sign_date";
+const USER_KEY = "mmios_username";
+const PASS_KEY = "mmios_password";
 const BASE = "https://www.mmios.net";
 const UA_POOL = [
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
@@ -90,6 +92,76 @@ function httpPost(url, cookie, body) {
   });
 }
 
+function collectSetCookies(headers) {
+  let raw = "";
+  if (!headers) return raw;
+  for (const k in headers) {
+    if (k.toLowerCase() === "set-cookie") {
+      raw = Array.isArray(headers[k]) ? headers[k].join(", ") : String(headers[k]);
+    }
+  }
+  const pairs = [];
+  const re = /(?:^|,\s*)([A-Za-z0-9!#$%&'*+\-.^_`|~]+)=([^;,]*)/g;
+  let m;
+  const attrs = ["expires", "max-age", "path", "domain", "samesite", "secure", "httponly"];
+  while ((m = re.exec(raw)) !== null) {
+    if (attrs.indexOf(m[1].toLowerCase()) !== -1) continue;
+    pairs.push(m[1] + "=" + m[2].trim());
+  }
+  return pairs.join("; ");
+}
+
+async function loginWithPassword(username, password) {
+  // WordPress 标准登录：先 GET 登录页拿 test cookie，再 POST 账号密码
+  const loginUrl = BASE + "/wp-login.php";
+  const page = await httpGet(loginUrl, "wordpress_test_cookie=WP%20Cookie%20check");
+  let cookie = "wordpress_test_cookie=WP%20Cookie%20check";
+  if (page) {
+    const set = collectSetCookies(page.headers);
+    if (set) cookie = set + "; " + cookie;
+  }
+  const body = "log=" + encodeURIComponent(username) +
+    "&pwd=" + encodeURIComponent(password) +
+    "&wp-submit=" + encodeURIComponent("登录") +
+    "&redirect_to=" + encodeURIComponent(BASE + "/user") +
+    "&testcookie=1";
+  const r = await new Promise((resolve) => {
+    $task.fetch({
+      url: loginUrl,
+      method: "POST",
+      headers: {
+        "Cookie": cookie,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": UA,
+        "Referer": loginUrl
+      },
+      body: body
+    }).then((resp) => resolve(resp), () => resolve(null));
+  });
+  if (!r) return null;
+  const set = collectSetCookies(r.headers);
+  if (/wordpress_logged_in/.test(set)) {
+    $prefs.setValueForKey(set, COOKIE_KEY);
+    console.log("喵喵iOS签到：密码登录成功，Cookie 已更新");
+    return set;
+  }
+  console.log("喵喵iOS签到：密码登录未拿到登录 Cookie，HTTP " + r.statusCode);
+  return null;
+}
+
+async function fetchNonce(cookie) {
+  const pages = [BASE + "/tuiguang", BASE + "/user", BASE + "/"];
+  for (const p of pages) {
+    const r = await httpGet(p, cookie);
+    if (r && r.body) {
+      const nonce = extractNonce(r.body);
+      if (nonce) return nonce;
+    }
+    await sleep(2000 + Math.floor(Math.random() * 4000));
+  }
+  return null;
+}
+
 async function signIn() {
   if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
     console.log("喵喵iOS签到：今日已签，跳过");
@@ -100,24 +172,34 @@ async function signIn() {
   const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
   console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
   await sleep(delayMs);
-  const cookie = $prefs.valueForKey(COOKIE_KEY);
-  if (!cookie) {
-    notify("喵喵iOS签到", "失败", "还没抓到 Cookie，先打开一次喵喵iOS 页面再等明天自动签到");
+  let cookie = $prefs.valueForKey(COOKIE_KEY);
+  const username = $prefs.valueForKey(USER_KEY);
+  const password = $prefs.valueForKey(PASS_KEY);
+  const hasPassword = !!(username && password);
+  if (!cookie && !hasPassword) {
+    notify("喵喵iOS签到", "失败", "还没抓到 Cookie 且未填账号密码：打开一次喵喵iOS 页面，或在 BoxJS 填账号密码");
     $done();
     return;
   }
-  const pages = [BASE + "/tuiguang", BASE + "/user", BASE + "/"];
-  let nonce = null;
-  for (const p of pages) {
-    const r = await httpGet(p, cookie);
-    if (r && r.body) {
-      nonce = extractNonce(r.body);
-      if (nonce) break;
+  if (!cookie && hasPassword) {
+    cookie = await loginWithPassword(username, password);
+    if (!cookie) {
+      notify("喵喵iOS签到", "登录失败", "密码登录没成功，检查 BoxJS 账号密码，或打开喵喵iOS 页面抓 Cookie");
+      $done();
+      return;
     }
-    await sleep(2000 + Math.floor(Math.random() * 4000));
+  }
+  let nonce = await fetchNonce(cookie);
+  if (!nonce && hasPassword) {
+    console.log("喵喵iOS签到：Cookie 可能失效，尝试密码重新登录");
+    const fresh = await loginWithPassword(username, password);
+    if (fresh) {
+      cookie = fresh;
+      nonce = await fetchNonce(cookie);
+    }
   }
   if (!nonce) {
-    notify("喵喵iOS签到", "失败", "页面里没找到 nonce，可能 Cookie 过期，打开喵喵iOS 重新登录后再试");
+    notify("喵喵iOS签到", "失败", "页面里没找到 nonce，打开喵喵iOS 重新登录后再试");
     $done();
     return;
   }
