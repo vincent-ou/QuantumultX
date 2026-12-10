@@ -321,43 +321,51 @@ async function signedRequest(ctx, method, path, bodyObj, currentPath) {
   }
 
   let proof = "";
-  try {
-    const ch = await fetchJson({ url: API + "/auth/browser-challenge", method: "GET", headers: baseHeaders });
-    mergeSetCookie(ctx.jar, ch.headers);
-    if (ch.status >= 200 && ch.status < 300 && ch.data && ch.data.enabled !== false && ch.data.proof) {
-      proof = String(ch.data.proof);
-      log("已取得 BrowserProof");
-    } else {
-      log("challenge 未返回 proof（HTTP " + ch.status + "）: " + (ch.body || "").slice(0, 200));
-    }
-  } catch (e) {
-    log("challenge 请求失败: " + e);
-  }
-
   let skew = 0;
   let sessionOk = false;
-  try {
-    const sessHeaders = Object.assign({}, baseHeaders, { "Content-Type": "application/json" });
-    const c2 = jarToCookie(ctx.jar);
-    if (c2) sessHeaders["Cookie"] = c2;
-    if (proof) sessHeaders["X-Portal-Browser-Proof"] = proof;
-    const sess = await fetchJson({
-      url: API + "/auth/browser-session",
-      method: "POST",
-      headers: sessHeaders,
-      body: JSON.stringify({ public_jwk: publicJwk(ctx.key.x, ctx.key.y) })
-    });
-    mergeSetCookie(ctx.jar, sess.headers);
-    if (sess.status >= 200 && sess.status < 300 && sess.data && sess.data.enabled !== false) {
-      sessionOk = true;
-      const serverMs = Number(sess.data.server_time_ms);
-      if (isFinite(serverMs) && serverMs > 0) skew = serverMs - Date.now();
-      log("browser-session 注册成功，时钟偏移 " + skew + "ms");
-    } else {
-      log("browser-session 失败（HTTP " + sess.status + "）: " + (sess.body || "").slice(0, 200));
+  if (ctx.session && ctx.session.ok) {
+    // 复用本轮已建立的 browser-session，少发请求、更像真人
+    proof = ctx.session.proof;
+    skew = ctx.session.skew;
+    sessionOk = true;
+  } else {
+    try {
+      const ch = await fetchJson({ url: API + "/auth/browser-challenge", method: "GET", headers: baseHeaders });
+      mergeSetCookie(ctx.jar, ch.headers);
+      if (ch.status >= 200 && ch.status < 300 && ch.data && ch.data.enabled !== false && ch.data.proof) {
+        proof = String(ch.data.proof);
+        log("已取得 BrowserProof");
+      } else {
+        log("challenge 未返回 proof（HTTP " + ch.status + "）: " + (ch.body || "").slice(0, 200));
+      }
+    } catch (e) {
+      log("challenge 请求失败: " + e);
     }
-  } catch (e) {
-    log("browser-session 请求失败: " + e);
+
+    try {
+      const sessHeaders = Object.assign({}, baseHeaders, { "Content-Type": "application/json" });
+      const c2 = jarToCookie(ctx.jar);
+      if (c2) sessHeaders["Cookie"] = c2;
+      if (proof) sessHeaders["X-Portal-Browser-Proof"] = proof;
+      const sess = await fetchJson({
+        url: API + "/auth/browser-session",
+        method: "POST",
+        headers: sessHeaders,
+        body: JSON.stringify({ public_jwk: publicJwk(ctx.key.x, ctx.key.y) })
+      });
+      mergeSetCookie(ctx.jar, sess.headers);
+      if (sess.status >= 200 && sess.status < 300 && sess.data && sess.data.enabled !== false) {
+        sessionOk = true;
+        const serverMs = Number(sess.data.server_time_ms);
+        if (isFinite(serverMs) && serverMs > 0) skew = serverMs - Date.now();
+        log("browser-session 注册成功，时钟偏移 " + skew + "ms");
+      } else {
+        log("browser-session 失败（HTTP " + sess.status + "）: " + (sess.body || "").slice(0, 200));
+      }
+    } catch (e) {
+      log("browser-session 请求失败: " + e);
+    }
+    ctx.session = { ok: sessionOk, proof, skew };
   }
 
   const headers = Object.assign({}, baseHeaders, { "Content-Type": "application/json" });
@@ -385,6 +393,7 @@ async function signedWithRetry(ctx, method, path, bodyObj, currentPath) {
   const code = result.data && result.data.code;
   if ((code === "browser_proof_required" || code === "browser_proof_invalid") && result.status !== 200) {
     log("proof 失效（" + code + "），刷新后重试一次");
+    ctx.session = null;
     await sleep(300);
     result = await signedRequest(ctx, method, path, bodyObj, currentPath);
   }
