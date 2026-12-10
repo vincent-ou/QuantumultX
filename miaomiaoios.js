@@ -142,7 +142,11 @@ async function signIn() {
 if (typeof $request !== "undefined" && $request.headers) {
   const cookie = $request.headers["Cookie"] || $request.headers["cookie"];
   if (cookie && /wordpress_logged_in|wp-settings/.test(cookie)) {
-    $prefs.setValueForKey(cookie, COOKIE_KEY);
+    const old = $prefs.valueForKey(COOKIE_KEY);
+    if (old !== cookie) {
+      $prefs.setValueForKey(cookie, COOKIE_KEY);
+      notify("喵喵iOS签到", "Cookie 已抓到", old ? "Cookie 已更新，自动签到继续有效" : "自动签到已就绪，10:05 首次运行");
+    }
   }
   $done({});
 } else {
