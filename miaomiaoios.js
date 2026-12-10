@@ -5,7 +5,7 @@
    [rewrite_local]
    ^https://www\.mmios\.net/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js
    [task_local]
-   5 0 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js, tag=喵喵iOS签到, enabled=true
+   5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js, tag=喵喵iOS签到, enabled=true
    [mitm]
    hostname = www.mmios.net
 */
