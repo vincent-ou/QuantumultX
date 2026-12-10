@@ -1,0 +1,12 @@
+# 海外分流 — 签到/登录脚本站点（须走海外节点）
+# 癫影
+host-suffix, dian115.com, proxy
+# 观影GYING
+host-suffix, hgeme.com, proxy
+host-suffix, hgeme.net, proxy
+host-suffix, hgeme.org, proxy
+host-suffix, xn--wcv59z.com, proxy
+host-suffix, xn--kivn76b41nnhi.com, proxy
+host-suffix, xn--10vr61a3xc5x3b.com, proxy
+host-suffix, xn--vcsx1ip8b8w4i.com, proxy
+host-suffix, xn--74qz10cqsltibh40akss.com, proxy
