@@ -1,0 +1,276 @@
+/*
+观影GYING — 每日自动登录（累计登录天数解锁邀请码）
+原作者：Muse（原创）
+适配版本：观影GYING（hgeme 镜像站，2026-12-11 验证登录接口与 PoW 验证流程）
+清理整理：Muse — 2026-12-11
+
+说明：
+- 站点入口有 RSW 时间锁 PoW 验证（/res/pow），脚本自动解算（BigInt 分片平方，避免卡死）
+- 每天用账号密码登录一次（POST /user/login）；登录被点选验证码拦截时，改用已有会话保活
+- 域名逐个尝试：hgeme.com/.net/.org + 中文镜像域名（punycode）
+- 账号密码在 BoxJS「观影GYING登录」里填，只存本地；重写模式可抓 Cookie 备用
+- 站点对大陆 IP 不可用，分流需走海外节点（见 GuanYing.list）
+
+[rewrite_local]
+^https?:\/\/(www\.)?(hgeme\.(com|net|org)|xn--wcv59z\.com|xn--kivn76b41nnhi\.com|xn--10vr61a3xc5x3b\.com|xn--vcsx1ip8b8w4i\.com|xn--74qz10cqsltibh40akss\.com)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js
+
+[task_local]
+5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js, tag=观影登录, enabled=true
+
+[mitm]
+hostname = www.hgeme.com, hgeme.com, www.hgeme.net, hgeme.net, www.hgeme.org, hgeme.org, xn--wcv59z.com, xn--kivn76b41nnhi.com, xn--10vr61a3xc5x3b.com, xn--vcsx1ip8b8w4i.com, xn--74qz10cqsltibh40akss.com
+*/
+
+const COOKIE_KEY = "guanying_cookie";
+const LAST_KEY = "guanying_last_login_date";
+const USER_KEY = "guanying_username";
+const PASS_KEY = "guanying_password";
+
+const DOMAINS = [
+  "www.hgeme.com",
+  "www.hgeme.net",
+  "www.hgeme.org",
+  "xn--wcv59z.com",
+  "xn--kivn76b41nnhi.com",
+  "xn--10vr61a3xc5x3b.com",
+  "xn--vcsx1ip8b8w4i.com",
+  "xn--74qz10cqsltibh40akss.com"
+];
+
+const UA_POOL = [
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+];
+const UA = UA_POOL[Math.floor(Math.random() * UA_POOL.length)];
+
+function notify(title, subtitle, body) {
+  $notify(title, subtitle, body);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+
+// ---------- Cookie 工具 ----------
+function headerGet(headers, name) {
+  if (!headers) return "";
+  const lower = name.toLowerCase();
+  for (const k in headers) {
+    if (k.toLowerCase() === lower) {
+      const v = headers[k];
+      return Array.isArray(v) ? v.join(", ") : String(v);
+    }
+  }
+  return "";
+}
+
+function collectSetCookies(headers) {
+  const raw = headerGet(headers, "set-cookie");
+  const pairs = [];
+  if (!raw) return pairs;
+  const re = /(?:^|,\s*)([A-Za-z0-9!#$%&'*+\-.^_`|~]+)=([^;,]*)/g;
+  const attrs = ["expires", "max-age", "path", "domain", "samesite", "secure", "httponly"];
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    if (attrs.indexOf(m[1].toLowerCase()) !== -1) continue;
+    pairs.push(m[1] + "=" + m[2].trim());
+  }
+  return pairs;
+}
+
+function mergeCookie(cookieStr, pairs) {
+  const map = {};
+  const order = [];
+  (cookieStr || "").split(";").forEach((part) => {
+    const i = part.indexOf("=");
+    if (i > 0) {
+      const k = part.slice(0, i).trim();
+      if (k) { map[k] = part.slice(i + 1).trim(); order.push(k); }
+    }
+  });
+  pairs.forEach((p) => {
+    const i = p.indexOf("=");
+    const k = p.slice(0, i);
+    if (!(k in map)) order.push(k);
+    map[k] = p.slice(i + 1);
+  });
+  return order.map((k) => k + "=" + map[k]).join("; ");
+}
+
+function saveCookie(cookieStr) {
+  if (cookieStr) $prefs.setValueForKey(cookieStr, COOKIE_KEY);
+}
+
+// ---------- HTTP ----------
+function httpReq(url, method, cookie, body, extraHeaders) {
+  return new Promise((resolve) => {
+    const headers = { "User-Agent": UA };
+    if (cookie) headers["Cookie"] = cookie;
+    if (extraHeaders) for (const k in extraHeaders) headers[k] = extraHeaders[k];
+    const opts = { url: url, method: method, headers: headers };
+    if (body) opts.body = body;
+    $task.fetch(opts).then((r) => resolve(r), () => resolve(null));
+  });
+}
+
+// ---------- PoW（RSW 时间锁：y = x^(2^t) mod N，分片平方避免阻塞） ----------
+function rswSolve(Nhex, xhex, t) {
+  return new Promise((resolve) => {
+    const N = BigInt("0x" + Nhex);
+    let y = BigInt("0x" + xhex);
+    const total = t | 0;
+    const chunk = 4000;
+    let i = 0;
+    (function step() {
+      const end = Math.min(total, i + chunk);
+      for (; i < end; i++) y = (y * y) % N;
+      if (i < total) setTimeout(step, 0);
+      else resolve(y.toString(16));
+    })();
+  });
+}
+
+async function passPow(base, cookie) {
+  const page = await httpReq(base + "/user/login", "GET", cookie);
+  if (!page || !page.body) return { cookie: cookie, ok: false };
+  const m = page.body.match(/powChallengeId="([0-9a-f]+)"/);
+  if (!m) return { cookie: cookie, ok: true }; // 无 PoW 页，已通过
+  const cid = m[1];
+  const ch = await httpReq(base + "/res/pow", "GET", cookie, null, { "X-Pow-Id": cid });
+  if (!ch || !ch.body) return { cookie: cookie, ok: false };
+  let j = null;
+  try { j = JSON.parse(ch.body); } catch (e) { /* ignore */ }
+  if (!j || !j.N || !j.x || !j.t) return { cookie: cookie, ok: false };
+  console.log("观影登录：解算 PoW（t=" + j.t + "）");
+  const y = await rswSolve(j.N, j.x, j.t);
+  const sub = await httpReq(base + "/res/pow", "POST", cookie,
+    "y=" + y + "&id=" + encodeURIComponent(j.challenge_id || cid),
+    { "Content-Type": "application/x-www-form-urlencoded" });
+  if (!sub) return { cookie: cookie, ok: false };
+  cookie = mergeCookie(cookie, collectSetCookies(sub.headers));
+  saveCookie(cookie);
+  let ok = false;
+  try { ok = JSON.parse(sub.body).success === true; } catch (e) { /* ignore */ }
+  console.log("观影登录：PoW 提交" + (ok ? "成功" : "失败"));
+  return { cookie: cookie, ok: ok };
+}
+
+// ---------- 登录与会话检查 ----------
+async function doLogin(base, cookie, username, password) {
+  const body = "code=&siteid=1&dosubmit=1&cookietime=10506240" +
+    "&username=" + encodeURIComponent(username) +
+    "&password=" + encodeURIComponent(password);
+  const r = await httpReq(base + "/user/login", "POST", cookie, body, {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Referer": base + "/user/login"
+  });
+  if (!r) return { cookie: cookie, status: "network" };
+  cookie = mergeCookie(cookie, collectSetCookies(r.headers));
+  saveCookie(cookie);
+  let j = null;
+  try { j = JSON.parse(r.body); } catch (e) { /* ignore */ }
+  if (!j) return { cookie: cookie, status: "unknown", text: String(r.body || "").slice(0, 120) };
+  if (j.code == 200) return { cookie: cookie, status: "ok" };
+  if (j.captcha && j.captcha != 2) return { cookie: cookie, status: "captcha", text: j.msg || "" };
+  return { cookie: cookie, status: "fail", text: j.msg || ("code=" + j.code) };
+}
+
+async function sessionAlive(base, cookie) {
+  const r = await httpReq(base + "/user/invite", "GET", cookie);
+  if (!r || !r.body) return false;
+  // 未登录返回小体积「提示」页；已登录返回 SPA 外壳（含 _BT.M.HTML）
+  return r.body.indexOf("_BT.M.HTML") !== -1;
+}
+
+// ---------- 主流程 ----------
+async function runTask() {
+  // 防封：触发后随机延迟 1~30 分钟再登录，每天只登录一次
+  const today = todayStr();
+  if ($prefs.valueForKey(LAST_KEY) === today) {
+    console.log("观影登录：今日已登录，跳过");
+    $done();
+    return;
+  }
+  const delayMin = 1 + Math.floor(Math.random() * 30);
+  console.log("观影登录：随机延迟 " + delayMin + " 分钟后登录");
+  await sleep(delayMin * 60000);
+
+  const username = $prefs.valueForKey(USER_KEY);
+  const password = $prefs.valueForKey(PASS_KEY);
+  let cookie = $prefs.valueForKey(COOKIE_KEY) || "";
+  let lastError = "";
+
+  for (const domain of DOMAINS) {
+    const base = "https://" + domain;
+    console.log("观影登录：尝试域名 " + domain);
+    const pow = await passPow(base, cookie);
+    cookie = pow.cookie;
+    if (!pow.ok) { lastError = domain + " PoW 未通过"; continue; }
+
+    if (username && password) {
+      const login = await doLogin(base, cookie, username, password);
+      cookie = login.cookie;
+      if (login.status === "ok") {
+        await httpReq(base + "/user/invite", "GET", cookie); // 访问邀请页登记活跃
+        $prefs.setValueForKey(today, LAST_KEY);
+        notify("观影登录", "成功", "今日已登录（" + domain + "）");
+        $done();
+        return;
+      }
+      if (login.status === "captcha") {
+        // 被点选验证码拦截：退而用已有会话保活
+        if (await sessionAlive(base, cookie)) {
+          $prefs.setValueForKey(today, LAST_KEY);
+          notify("观影登录", "会话保活", "登录被验证码拦截，已用现有会话保持登录");
+          $done();
+          return;
+        }
+        notify("观影登录", "需要手动登录", "触发点选验证码，请在 Safari 手动登录一次观影");
+        $done();
+        return;
+      }
+      lastError = domain + " 登录失败：" + (login.text || login.status);
+      continue;
+    }
+
+    // 未填账号密码：只靠已抓 Cookie 保活
+    if (await sessionAlive(base, cookie)) {
+      $prefs.setValueForKey(today, LAST_KEY);
+      notify("观影登录", "会话保活", "今日会话有效（" + domain + "）");
+      $done();
+      return;
+    }
+    lastError = domain + " 会话失效且未填账号密码";
+  }
+
+  notify("观影登录", "失败", lastError || "所有域名均不可用");
+  $done();
+}
+
+// ---------- 重写模式：抓 Cookie 备用 ----------
+function runRewrite() {
+  const cookie = $request.headers["Cookie"] || $request.headers["cookie"] || "";
+  if (cookie && /browser_verified|auth|session|token/i.test(cookie)) {
+    const old = $prefs.valueForKey(COOKIE_KEY);
+    const merged = mergeCookie(old || "", cookie.split(";").map((s) => s.trim()).filter(Boolean));
+    if (merged !== old) {
+      $prefs.setValueForKey(merged, COOKIE_KEY);
+      console.log("观影登录：Cookie 已更新");
+      notify("观影登录", "Cookie 已抓取", "自动登录备用 Cookie 已保存");
+    }
+  }
+  $done({});
+}
+
+if (typeof $request !== "undefined") {
+  runRewrite();
+} else {
+  runTask();
+}
