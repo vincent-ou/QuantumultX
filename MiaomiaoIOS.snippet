@@ -1,0 +1,8 @@
+# 喵喵iOS — 规则（配合 miaomiaoios.js 使用：抓 Cookie + 每日 00:05 自动签到）
+^https://www\.mmios\.net/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js
+
+[task_local]
+5 0 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js, tag=喵喵iOS签到, enabled=true
+
+[mitm]
+hostname = www.mmios.net
