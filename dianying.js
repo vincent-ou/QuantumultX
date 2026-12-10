@@ -5,10 +5,10 @@
    [rewrite_local]
    ^https://m\.dian115\.com/api/portal/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/dianying.js
    [task_local]
-   5 10 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/dianying.js, tag=癫影签到, enabled=true
+   5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/dianying.js, tag=癫影签到, enabled=true
    [mitm]
    hostname = m.dian115.com
-   另需分流（放 geoip,cn,direct 之前）：host-suffix, dian115.com, proxy
+   另需分流：添加 ProxyFilter.list 分流资源（策略选 proxy），或手动在 geoip,cn,direct 之前加 host-suffix, dian115.com, proxy
 */
 const BASE = "https://m.dian115.com";
 const API = BASE + "/api/portal";
