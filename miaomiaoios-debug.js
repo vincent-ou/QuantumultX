@@ -1,4 +1,4 @@
-/* 喵喵iOS 签到抓包 — 占位脚本，仅为让 QX 记录请求体/响应体
+/* 喵喵iOS 签到抓包 — 记录 admin-ajax 请求体/响应体到脚本日志
    清理整理：Muse — 调试用，抓完删除
    原作者：Muse
    适配版本：mmios.net（2026-12-10）
@@ -8,4 +8,10 @@
    [mitm]
    hostname = www.mmios.net
 */
+if (typeof $request !== "undefined" && $request.body) {
+  console.log("[mmios-capture] REQ " + $request.body);
+}
+if (typeof $response !== "undefined" && $response.body) {
+  console.log("[mmios-capture] RESP " + String($response.body).slice(0, 800));
+}
 $done({});
