@@ -10,3 +10,12 @@ host-suffix, xn--kivn76b41nnhi.com, proxy
 host-suffix, xn--10vr61a3xc5x3b.com, proxy
 host-suffix, xn--vcsx1ip8b8w4i.com, proxy
 host-suffix, xn--74qz10cqsltibh40akss.com, proxy
+# GLaDOS
+host-suffix, glados.network, proxy
+host-suffix, glados.rocks, proxy
+host-suffix, glados.one, proxy
+host-suffix, glados.space, proxy
+host-suffix, glados.cloud, proxy
+host-suffix, glados.vip, proxy
+host-suffix, glados-facility.com, proxy
+host-suffix, railgun.info, proxy
