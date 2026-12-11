@@ -115,6 +115,31 @@
           "desc": "观影密码（只存本地）"
         }
       ]
+    },
+    {
+      "id": "GLaDOS",
+      "name": "GLaDOS签到",
+      "author": "Muse",
+      "repo": "https://github.com/vincent-ou/QuantumultX",
+      "keys": [
+        "glados_exchange"
+      ],
+      "settings": [
+        {
+          "id": "glados_exchange",
+          "name": "积分满500自动兑换",
+          "val": "false",
+          "type": "boolean",
+          "desc": "打开后签到成功且积分满500时自动兑换 plan500"
+        }
+      ],
+      "descs_html": [
+        "Cookie 靠打开 GLaDOS 的 /console/account 页面抓取（或自动读取旧版已存 Cookie），不用在这里填。"
+      ],
+      "icons": [
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
+      ]
     }
   ],
   "author": "Muse",
