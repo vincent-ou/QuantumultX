@@ -1,11 +1,11 @@
 /*
 GLaDOS — 自动签到 + 积分兑换
-原作者：Curtinp118（Scripthub glados.js v1.4.0 接口逻辑）
-适配版本：GLaDOS / Railgun（2026-12-11 按 v1.4.0 接口重写）
+原作者：Curtinp118（Scripthub glados.js v1.4.0 接口逻辑）、ddgksf2013（墨鱼 glados.autosign.js 请求头回放法）
+适配版本：GLaDOS / Railgun（2026-12-11 合并两版重写；500 点兑换 100 天）
 清理整理：Muse — 2026-12-11（旧 Walvez 脚本链接已 404，重写为统一版）
 
 说明：
-- 打开任意 GLaDOS 域名的 /console/account 页面抓包保存 Cookie（须含成对 sess 与 sess.sig），同时记录浏览器 UA 防设备校验
+- 抓取方式二选一，脚本自动优先请求头回放：在 GLaDOS 签到页手动签到一次，脚本保存签到请求的完整请求头（含 Authorization、Extra-Data）；或打开 /console/account 页面保存 Cookie（须含成对 sess 与 sess.sig）并记录浏览器 UA
 - 兼容旧版存储：自动读取 GLaDOS_Cookies:<域名> 与 GLaDOS_Domains 里已存的 Cookie，不用重新抓
 - 定时任务：查状态 → 签到 → 查积分；积分兑换默认关闭，BoxJS 里打开开关后满 500 分自动兑换 plan500
 - 防封：触发后随机延迟 1~30 分钟、每天只签一次、请求间随机停顿、失败只重试一次
@@ -13,6 +13,7 @@ GLaDOS — 自动签到 + 积分兑换
 
 [rewrite_local]
 ^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 
 [task_local]
 5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js, tag=GLaDOS签到, enabled=true
@@ -26,6 +27,7 @@ const UA_KEY = "glados_ua";
 const DOMAIN_KEY = "glados_domain";
 const LAST_KEY = "glados_last_sign_date";
 const EXCHANGE_SWITCH_KEY = "glados_exchange";
+const SIGN_HEADERS_KEY = "glados_sign_headers";
 const LEGACY_COOKIES_PREFIX = "GLaDOS_Cookies";
 const LEGACY_DOMAINS_KEY = "GLaDOS_Domains";
 const EXCHANGE_PLAN = "plan500";
@@ -99,19 +101,26 @@ function parseEarnedPoints(message) {
   return m ? String(parseInt(m[1], 10)) : "0";
 }
 
-function api(domain, path, method, cookie, ua, body) {
+function api(domain, path, method, cookie, ua, body, extraHeaders) {
   return new Promise((resolve) => {
+    const headers = {
+      "Content-Type": "application/json;charset=UTF-8",
+      "Accept": "application/json, text/plain, */*",
+      "Origin": "https://" + domain,
+      "Referer": "https://" + domain + "/console/checkin",
+      "User-Agent": ua || DEFAULT_UA,
+      "Cookie": cookie
+    };
+    if (extraHeaders) {
+      const auth = headerGet(extraHeaders, "Authorization");
+      const extra = headerGet(extraHeaders, "Extra-Data");
+      if (auth) headers["Authorization"] = auth;
+      if (extra) headers["Extra-Data"] = extra;
+    }
     const opts = {
       url: "https://" + domain + path,
       method: method,
-      headers: {
-        "Content-Type": "application/json;charset=UTF-8",
-        "Accept": "application/json, text/plain, */*",
-        "Origin": "https://" + domain,
-        "Referer": "https://" + domain + "/console/checkin",
-        "User-Agent": ua || DEFAULT_UA,
-        "Cookie": cookie
-      }
+      headers: headers
     };
     if (body !== undefined) opts.body = JSON.stringify(body);
     $task.fetch(opts).then(
@@ -135,6 +144,14 @@ async function runTask() {
   let cookie = $prefs.valueForKey(COOKIE_KEY);
   let domain = $prefs.valueForKey(DOMAIN_KEY);
   let ua = $prefs.valueForKey(UA_KEY) || DEFAULT_UA;
+  // 优先用手动签到时抓到的完整请求头回放（墨鱼版做法，含 Authorization / Extra-Data）
+  let signHeaders = null;
+  try { signHeaders = JSON.parse($prefs.valueForKey(SIGN_HEADERS_KEY) || "null"); } catch (e) { signHeaders = null; }
+  if (signHeaders && signHeaders.headers && signHeaders.domain) {
+    cookie = headerGet(signHeaders.headers, "Cookie") || cookie;
+    domain = signHeaders.domain;
+    ua = headerGet(signHeaders.headers, "User-Agent") || ua;
+  }
   if (!cookie || !domain) {
     // 兼容旧版存储（GLaDOS_Cookies:<域名> + GLaDOS_Domains）
     try {
@@ -174,10 +191,10 @@ async function runTask() {
   const statusBefore = await api(domain, "/api/user/status", "GET", cookie, ua);
   await sleep(1500 + Math.floor(Math.random() * 3500));
 
-  let checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain });
+  let checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain }, signHeaders && signHeaders.headers);
   if (!checkin.data) {
     await sleep(30000 + Math.floor(Math.random() * 60000));
-    checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain });
+    checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain }, signHeaders && signHeaders.headers);
   }
   if (!checkin.data) {
     notify("GLaDOS签到", "失败", "签到请求无响应");
@@ -225,9 +242,21 @@ async function runTask() {
 }
 
 function runRewrite() {
+  const url = $request.url || "";
+  const host = headerGet($request.headers, "Host") || ((url.match(/^https?:\/\/([^/]+)/) || [])[1]) || "";
+  if (url.indexOf("/api/user/checkin") !== -1) {
+    // 手动签到时保存完整请求头，定时任务回放（墨鱼版做法）
+    const saved = $prefs.valueForKey(SIGN_HEADERS_KEY);
+    const payload = JSON.stringify({ domain: host, headers: $request.headers });
+    $prefs.setValueForKey(payload, SIGN_HEADERS_KEY);
+    if (payload !== saved) {
+      notify("GLaDOS抓包", "签到请求头已保存", host + "，定时任务将回放签到");
+    }
+    $done({});
+    return;
+  }
   const cookie = headerGet($request.headers, "Cookie");
   const ua = headerGet($request.headers, "User-Agent") || DEFAULT_UA;
-  const host = headerGet($request.headers, "Host") || (($request.url || "").match(/^https?:\/\/([^/]+)/) || [])[1] || "";
   const validation = validateCookie(cookie);
   if (!validation.valid) {
     notify("GLaDOS抓包失败", "Cookie 格式无效", validation.message);
