@@ -3,11 +3,8 @@
 # 重写 → 规则资源 → 添加 https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/CaiYun.snippet
 # 规则会自动加载,脚本走下面的 js 链接,以后改规则/脚本都只需更新仓库。
 
-[filter_local]
-# 上传信息
-host, gather.colorfulclouds.net, reject
+# 分流（上传信息拦截）已拆到单独的 CaiYun.list，添加为分流资源即可；不加也不影响下面的重写规则
 
-[rewrite_local]
 # 开屏广告
 ^https:\/\/ad\.cyapi\.cn\/v2\/req\?app_name=weather url reject-dict
 # 通用广告请求
