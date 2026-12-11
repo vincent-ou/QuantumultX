@@ -6,7 +6,7 @@
 
 集成改进：
 - 步数数据按目标步数生成：分段步数合计=总步数，距离/卡路里按步数等比生成，不再是固定模板只改总数
-- 每分钟数据按目标步数等比缩放，且只生成到当前时刻（未来分钟为 0）
+- 每分钟数据按分段生成：活动分钟与分段时段一致，每分钟步数合计与总步数严格相等（旧模板活动全在上午 11 点前，已弃用其步数列）
 - 递增模式：按当天已过时间线性涨步数（06:30→22:30），多次运行自然递增
 - 令牌缓存：login_token/app_token 复用，失效才重新登录，减少风控
 - 每账号独立随机设备 ID（持久化），不再共用写死指纹
@@ -154,34 +154,79 @@ async function login(acc, cache) {
 function buildDataJson(steps, deviceId) {
   const now = new Date();
   const nowMinute = now.getHours() * 60 + now.getMinutes();
-  // 分段生成：06:30 到当前时刻之间随机 5–9 段，步数合计=steps（凌晨运行则压缩到当前时刻前）
-  const startMin = Math.min(390, Math.max(0, nowMinute - 60));
+  // 分段生成：06:30 到当前时刻之间随机 5–9 段，步数合计=steps
+  const startMin = 390;
   const endMin = Math.max(startMin + 30, nowMinute);
-  const segCount = randInt(5, 9);
-  const weights = [];
-  let wSum = 0;
-  for (let i = 0; i < segCount; i++) { const w = Math.random() + 0.3; weights.push(w); wSum += w; }
-  const stages = [];
-  let remaining = steps;
-  let cursor = startMin;
-  const span = endMin - startMin;
-  for (let i = 0; i < segCount; i++) {
-    const segSteps = i === segCount - 1 ? remaining : Math.round(steps * weights[i] / wSum);
-    remaining -= segSteps;
-    const dur = Math.max(8, Math.round(span / segCount * (0.5 + Math.random() * 0.6)));
-    const stop = Math.min(endMin, cursor + dur);
-    const mode = [1, 3, 3, 4][randInt(0, 3)];
-    const dis = Math.round(segSteps * (0.55 + Math.random() * 0.08));
-    const cal = Math.round(segSteps * (0.026 + Math.random() * 0.005));
-    stages.push({ start: cursor, stop: stop, mode: mode, dis: dis, cal: cal, step: segSteps });
-    cursor = stop + randInt(10, 60);
-    if (cursor >= endMin) break;
+  // 分段生成：先定模式与步频再算步数，步频与模式对得上（慢走/快走/跑），累计到目标步数为止。
+  // 正常排法装不下时（早间一次模式大步数）改密集排法：更早开始、间隔更小、步频更高，保证步频不失真。
+  function buildStages(dense) {
+    const cadenceByMode = dense ? { 1: [70, 95], 3: [110, 140], 4: [155, 190] } : { 1: [55, 80], 3: [90, 125], 4: [140, 175] };
+    const from = dense ? Math.max(240, startMin - 150) : startMin;
+    const list = [];
+    let remaining = steps;
+    let cursor = from;
+    while (remaining > 0 && cursor < endMin) {
+      const mode = [1, 3, 3, 4][randInt(0, 3)];
+      const cad = randInt(cadenceByMode[mode][0], cadenceByMode[mode][1]);
+      let dur = dense ? randInt(15, 50) : randInt(8, 35);
+      let segSteps = Math.round(dur * cad * (0.92 + Math.random() * 0.16));
+      if (segSteps >= remaining) {
+        if (remaining < 80 && list.length > 0) {
+          // 尾巴太小就不单独成段，并入上一段
+          const last = list[list.length - 1];
+          last.step += remaining;
+          last.dis = Math.round(last.step * (last.mode === 4 ? 0.85 : 0.58));
+          last.cal = Math.round(last.step * (last.mode === 4 ? 0.048 : 0.028));
+          remaining = 0;
+          break;
+        }
+        segSteps = remaining;
+        dur = Math.max(1, Math.ceil(segSteps / cad));
+      }
+      if (cursor + dur > endMin) {
+        dur = endMin - cursor;
+        segSteps = Math.min(remaining, Math.round(dur * cad));
+        if (segSteps <= 0) break;
+      }
+      const stop = cursor + dur;
+      const stride = mode === 4 ? 0.82 + Math.random() * 0.1 : 0.55 + Math.random() * 0.08;
+      list.push({
+        start: cursor, stop: stop, mode: mode,
+        dis: Math.round(segSteps * stride),
+        cal: Math.round(segSteps * (mode === 4 ? 0.045 + Math.random() * 0.008 : 0.026 + Math.random() * 0.005)),
+        step: segSteps
+      });
+      remaining -= segSteps;
+      cursor = stop + (dense ? randInt(1, 6) : randInt(10, 60));
+    }
+    return { list: list, remaining: remaining };
   }
-  if (remaining !== 0 && stages.length > 0) {
-    const last = stages[stages.length - 1];
-    last.step += remaining;
-    last.dis = Math.round(last.step * 0.58);
-    last.cal = Math.round(last.step * 0.028);
+  let built = buildStages(false);
+  if (built.remaining > 0) built = buildStages(true);
+  const stages = built.list;
+  if (built.remaining > 0 && stages.length > 0) {
+    // 极端情况（步数远超当天可排容量）：剩余步数摊到各段延长时长，步频封顶 200
+    let rem = built.remaining;
+    for (let i = 0; i < stages.length && rem > 0; i++) {
+      const st = stages[i];
+      const nextStart = i + 1 < stages.length ? stages[i + 1].start : endMin;
+      const room = Math.max(0, nextStart - st.stop);
+      const addMin = Math.min(room, Math.ceil(rem / 160));
+      const addSteps = Math.min(rem, addMin * 160 + Math.max(0, (st.stop - st.start) * 200 - st.step));
+      if (addSteps > 0) {
+        st.stop += addMin;
+        st.step += addSteps;
+        st.dis = Math.round(st.step * (st.mode === 4 ? 0.85 : 0.58));
+        st.cal = Math.round(st.step * (st.mode === 4 ? 0.048 : 0.028));
+        rem -= addSteps;
+      }
+    }
+    if (rem > 0) {
+      const last = stages[stages.length - 1];
+      last.step += rem;
+      last.dis = Math.round(last.step * (last.mode === 4 ? 0.85 : 0.58));
+      last.cal = Math.round(last.step * (last.mode === 4 ? 0.048 : 0.028));
+    }
   }
   const totalDis = stages.reduce((s, x) => s + x.dis, 0);
   const totalCal = stages.reduce((s, x) => s + x.cal, 0);
@@ -198,15 +243,35 @@ function buildDataJson(steps, deviceId) {
     },
     goal: 8000, tz: "28800"
   };
-  // 每分钟数据：模板等比缩放，当前时刻之后清零
+  // 每分钟数据：按分段生成，活动分钟与分段时段一致，合计与总步数严格相等；
+  // 模板只保留每分钟另外两个字节（活动类型等），步数字节全部重写，当前时刻之后为 0
   const bytes = b64ToBytes(TEMPLATE_VALUE);
-  const scale = steps / TEMPLATE_MINUTE_SUM;
   for (let m = 0; m < 1440; m++) {
     const idx = m * 3 + 1;
-    if (idx >= bytes.length) break;
-    if (m > nowMinute) bytes[idx] = 0;
-    else bytes[idx] = Math.min(255, Math.round(bytes[idx] * scale));
+    if (idx < bytes.length) bytes[idx] = 0;
   }
+  stages.forEach((st) => {
+    const mins = [];
+    for (let m = st.start; m < st.stop && m <= nowMinute; m++) mins.push(m);
+    if (mins.length === 0) return;
+    const weights = mins.map(() => 0.85 + Math.random() * 0.3);
+    const wSum = weights.reduce((s, w) => s + w, 0);
+    const vals = mins.map((m, i) => Math.max(0, Math.min(205, Math.round(st.step * weights[i] / wSum))));
+    // 封顶/取整后把差额逐分钟补平，保证合计与分段步数严格相等
+    let diff = st.step - vals.reduce((s, v) => s + v, 0);
+    let guard = 0;
+    while (diff !== 0 && guard < 100000) {
+      guard++;
+      for (let i = 0; i < vals.length && diff !== 0; i++) {
+        if (diff > 0 && vals[i] < 205) { vals[i]++; diff--; }
+        else if (diff < 0 && vals[i] > 0) { vals[i]--; diff++; }
+      }
+    }
+    mins.forEach((m, i) => {
+      const idx = m * 3 + 1;
+      if (idx < bytes.length) bytes[idx] = vals[i];
+    });
+  });
   const dataJson = [{
     data_hr: TEMPLATE_HR,
     date: todayStr(),
@@ -224,7 +289,7 @@ async function uploadSteps(cache, steps) {
     method: "POST",
     headers: { "apptoken": cache.appToken, "Content-Type": "application/x-www-form-urlencoded" },
     body: formBody({
-      userid: cache.userId, last_sync_data_time: Math.floor(Date.now() / 1000), device_type: 0,
+      userid: cache.userId, last_sync_data_time: Math.floor(new Date(new Date().setHours(0, 0, 0, 0)).getTime() / 1000), device_type: 0,
       last_deviceid: cache.deviceId, data_json: dataJson
     })
   });
@@ -268,13 +333,11 @@ function currentSteps(target, mode) {
     if (!cache) { const dev = genDevice(); cache = { deviceId: dev.deviceId, uuid: dev.uuid }; }
     if (cache.targetDate !== today) {
       cache.target = randInt(Math.min(acc.min, acc.max), Math.max(acc.min, acc.max));
-      if (cache.target > 98800) cache.target = 98800;
-      if (cache.target > 30000) console.log("[xiaomiyundong] " + acc.user + " 目标步数 " + cache.target + " 偏高，可能被平台风控");
       cache.targetDate = today;
-      cache.lastSteps = 0;
     }
     let steps = currentSteps(cache.target, mode);
-    if (steps < (cache.lastSteps || 0)) steps = cache.lastSteps; // 步数只增不减
+    // 递增模式下同一天不回退：手动重跑或抖动导致算低时保持已同步步数
+    if (mode === "increment" && cache.lastStepsDate === today && cache.lastSteps > steps) steps = cache.lastSteps;
     try {
       if (!cache.appToken || !cache.userId) await login(acc, cache);
       let r = await uploadSteps(cache, steps);
@@ -285,6 +348,7 @@ function currentSteps(target, mode) {
       }
       if (r.ok) {
         cache.lastSteps = steps;
+        cache.lastStepsDate = today;
         lines.push(acc.user + "：已同步 " + steps + " 步" + (mode === "increment" ? "（今日目标 " + cache.target + "）" : ""));
         console.log("[xiaomiyundong] " + acc.user + " 成功 " + steps);
       } else {
