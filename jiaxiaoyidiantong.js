@@ -1,17 +1,24 @@
 /* 驾校一点通 — 会员权益解锁（字段级改写，保留服务端真实响应结构）
- * 原作者：superuv
+ * 原作者：superuv、Blueagle、Loner1024、89996462
  * 适配版本：未注明
- * 清理整理：Muse — 修复 batchCheckRights 被 checkRights 子串误匹配、整包替换改为字段级改写（App 新增字段不丢）、到期与剩余秒数动态计算、解析失败原样放行
- * [rewrite_local]
- * ^https://vipapi\.jxedt\.com/.*(batchCheckRights|checkRights|popRealExamProcess|getUserRightsLabelSummary|getPageInitInfo) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
- * [mitm] hostname = vipapi.jxedt.com
+ * 清理整理：Muse — 权益接口已迁到 vipapi.ksedt.com（2026-12-11 真机抓包确认），合并新旧两代接口：store 权益查验、答题技巧、3D 模拟试用、直播回放与考场视频门禁、自有广告瀑布流；权益对象遍历改写并补齐缺失权益键，到期与剩余秒数动态计算，解析失败原样放行，命中时打一行日志便于真机核对
+ * ^https://vipapi\.(ksedt|jxedt)\.com/(store/(h5/)?(batchCheckRights|checkRights|checkRightsOnFunction)|rights/checkRights|store/vip/check|.*(popRealExamProcess|getUserRightsLabelSummary|getPageInitInfo)) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+ * ^https://kaoshiapi\.ksedt\.com/(sns/exam/getQuestionInfo|u3d/v2/conf|exam/place/video/list|realPlace/getResourceBycityId) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+ * ^https://op\.ksedt\.com/jxedtLive/h5/topicDetail url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+ * ^https://richmanrules\.ksedt\.com/intellectWaterfall(Bidding)?/find url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+ * [mitm] hostname = vipapi.ksedt.com, vipapi.jxedt.com, kaoshiapi.ksedt.com, op.ksedt.com, richmanrules.ksedt.com
  */
 
 (function () {
   var body = $response.body;
   var url = $request.url || "";
-  var END_DATE = "2099-07-01";
-  var END_TS = Date.UTC(2099, 6, 1) / 1000;
+  var path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+  var END_DATE = "2099-12-31";
+  var END_TS = Date.UTC(2099, 11, 31) / 1000;
+  var BEGIN_DATE = "2022-06-29";
+
+  // 命中日志：真机在脚本记录搜 [jxydt] 即可确认规则有没有打中
+  try { console.log("[jxydt] hit " + path); } catch (e) {}
 
   function residual() {
     return String(Math.max(0, END_TS - Math.floor(Date.now() / 1000)));
@@ -26,7 +33,7 @@
   function patchRights(o) {
     o.status = "2";
     if ("endTime" in o) o.endTime = String(o.endTime).indexOf("到期") >= 0 ? END_DATE + "到期" : END_DATE;
-    if ("beginTime" in o && !o.beginTime) o.beginTime = "2022-06-29";
+    if ("beginTime" in o && !o.beginTime) o.beginTime = BEGIN_DATE;
     if ("residualSecond" in o) o.residualSecond = residual();
     if ("overdueSecond" in o) o.overdueSecond = "0";
     if ("deviceOverflow" in o) o.deviceOverflow = "0";
@@ -40,6 +47,34 @@
     Object.keys(o).forEach(function (k) { walk(o[k]); });
   }
 
+  // 服务端未返回的权益键补齐完整对象，客户端按 result.<权益>.status 判断时也能放行
+  var KNOWN_RIGHTS = [
+    "VIP", "SVIP", "SVIP_LIVECAMP",
+    "RELIABLE_VIP_KM1", "RELIABLE_VIP_KM4",
+    "SPEED_VIP_KM1", "SPEED_VIP_KM2", "SPEED_VIP_KM3", "SPEED_VIP_KM4",
+    "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1",
+    "U3D_KM2", "U3D_KM3", "U3D_ALL_KM2"
+  ];
+  function fillMissingRights(result) {
+    KNOWN_RIGHTS.forEach(function (name) {
+      if (!result[name] || typeof result[name] !== "object") {
+        result[name] = {
+          status: "2",
+          beginTime: BEGIN_DATE,
+          endTime: END_DATE,
+          userBindDeviceList: [],
+          level: 1,
+          overdueSecond: "0",
+          deviceOverflow: "0",
+          resourceId: "",
+          rightsType: name,
+          residualSecond: residual(),
+          description: null
+        };
+      }
+    });
+  }
+
   var obj;
   try {
     obj = JSON.parse(body);
@@ -47,25 +82,81 @@
     $done({}); // 非 JSON 原样放行，不让脚本报错拖垮页面
     return;
   }
+  if (!obj || typeof obj !== "object") { $done({}); return; }
+  var result = obj.result;
 
-  if (!obj || typeof obj !== "object" || !("result" in obj)) {
-    $done({});
+  // 旧代加密查验接口：返回已验证的会员查验结果（89996462 版数值）
+  if (path.indexOf("/store/vip/check") >= 0) {
+    $done({ body: JSON.stringify({ code: 0, result: { vipCheckResult: "zlW9SsBvibu+JT9FUFFUy2VSnXcs//FxdzKwYaofC9ij7Z6NpblTKPxI+GeUOs+zxvDy8jq7/Hwv75MAqZ7402iKtz9IATt3yQk6I1gABuJbFKyid8E8+4f0I+0VK96ELJFm3tswVWzx9Z6EM2QLYDg3ixfhUASjTZi6GIwerPxyxQgBjK8vh5YLw7WGn/PXrdHN4tSIpn8p0T5886YR5sB5m2qjG/NRxkNaVpFEmUXR3fc9MeaZiYRMTdho/vMH9JR8VPKaoRV/IT30Tyv8aL6e/+WzDw3Qlvw2vjlHdt0b3LTNRNTec51CT9KakoqYBjidFZ6vl2oyCsjA8/HRDQ==" }, msg: "ok" }) });
     return;
   }
 
-  if (url.indexOf("popRealExamProcess") >= 0) {
-    // 隐藏真考流程的付费弹窗，其余字段保留服务端原样
-    if (obj.result && typeof obj.result === "object") obj.result.isShow = "0";
-  } else if (url.indexOf("getUserRightsLabelSummary") >= 0) {
-    if (obj.result && typeof obj.result === "object") {
-      obj.result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
-    }
-  } else {
-    // checkRights / batchCheckRights / getPageInitInfo：遍历改写所有权益对象，
-    // 覆盖服务端返回的每种 rightsType，不再写死清单
-    walk(obj.result);
+  if (!result || typeof result !== "object") { $done({}); return; }
+
+  if (path.indexOf("/store/batchCheckRights") >= 0 || path.indexOf("/store/h5/batchCheckRights") >= 0) {
+    walk(result);
+    fillMissingRights(result);
     obj.code = 0;
     if (!obj.msg) obj.msg = "ok";
+  } else if (path.indexOf("/rights/checkRights") >= 0) {
+    // 新代权益清单：逐项 enable 置 1
+    if (result.rights && typeof result.rights === "object") {
+      Object.keys(result.rights).forEach(function (k) {
+        var r = result.rights[k];
+        if (r && typeof r === "object") r.enable = "1";
+      });
+    }
+    walk(result);
+  } else if (path.indexOf("/store/checkRightsOnFunction") >= 0) {
+    // 按功能查验：答题技巧 / 顽固错题 / 训练考场类放行
+    if (/placeType=(TRAIN_EXAM|OverRepeatWrong|EXAM_SKILL)/i.test(url) && "replyResult" in result) {
+      result.replyResult = true;
+    }
+    walk(result);
+  } else if (path.indexOf("/store/checkRights") >= 0 || path.indexOf("/store/h5/checkRights") >= 0) {
+    walk(result);
+    obj.code = 0;
+    if (!obj.msg) obj.msg = "ok";
+  } else if (path.indexOf("/sns/exam/getQuestionInfo") >= 0) {
+    // 答题技巧：解析本来就下发，客户端按 vipStatus 隐藏
+    var wasVip = String(result.vipStatus) === "1";
+    result.vipStatus = typeof result.vipStatus === "number" ? 1 : "1";
+    if (!wasVip) {
+      if (typeof result.buttonText === "string") result.buttonText = "速记口诀";
+      if (typeof result.usesButtonText === "string") result.usesButtonText = "速记口诀";
+    }
+  } else if (path.indexOf("/u3d/v2/conf") >= 0) {
+    // 科二科三 3D 模拟免费试用次数
+    if (result.tryTimes && typeof result.tryTimes === "object") {
+      result.tryTimes.lxms = 9999;
+      result.tryTimes.jxms = 9999;
+      result.tryTimes.ksms = 9999;
+    }
+  } else if (path.indexOf("/jxedtLive/h5/topicDetail") >= 0) {
+    if (result.topicIntro && typeof result.topicIntro === "object") result.topicIntro.boughtState = "1";
+  } else if (path.indexOf("/exam/place/video/list") >= 0) {
+    result.buyStatus = 1;
+    result.vipStatus = 1;
+    if (result.videoList && typeof result.videoList === "object") {
+      Object.keys(result.videoList).forEach(function (k) {
+        var v = result.videoList[k];
+        if (v && typeof v === "object" && v.m3u8Video && !v.src) { v.src = v.m3u8Video; v.isM3U8 = 1; }
+      });
+    }
+  } else if (path.indexOf("/realPlace/getResourceBycityId") >= 0) {
+    result.beginTime = "1970-01-01";
+    result.endTime = END_DATE;
+    result.status = "1";
+  } else if (path.indexOf("/intellectWaterfallBidding/find") >= 0) {
+    result.data = [];
+  } else if (path.indexOf("/intellectWaterfall/find") >= 0) {
+    result.data = null;
+  } else if (path.indexOf("popRealExamProcess") >= 0) {
+    result.isShow = "0"; // 隐藏真考流程付费弹窗，其余字段保留服务端原样
+  } else if (path.indexOf("getUserRightsLabelSummary") >= 0) {
+    result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
+  } else {
+    walk(result); // getPageInitInfo 等：遍历改写所有权益对象
   }
 
   $done({ body: JSON.stringify(obj) });
