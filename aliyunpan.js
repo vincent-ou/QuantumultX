@@ -150,6 +150,7 @@ async function refreshAccessToken() {
   if (d.refresh_token) $prefs.setValueForKey(d.refresh_token, RT_KEY);
   if (d.nick_name) $prefs.setValueForKey(d.nick_name, NICK_KEY);
   if (d.device_id) $prefs.setValueForKey(d.device_id, DEVICE_KEY);
+  if (d.user_id) $prefs.setValueForKey(d.user_id, "aliyunpan_user_id");
   return { token: d.access_token, network: false };
 }
 
@@ -160,24 +161,183 @@ function authHeaders(token) {
   return h;
 }
 
+// ---------- secp256k1 设备签名（阿里云盘领取接口认 X-Signature，算法同 OpenList 驱动） ----------
+function sha256Bytes(ascii) {
+  function rr(v, a) { return (v >>> a) | (v << (32 - a)); }
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const bytes = [];
+  for (let i = 0; i < ascii.length; i++) bytes.push(ascii.charCodeAt(i) & 0xff);
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bitLen / Math.pow(2, i * 8)) & 0xff);
+  for (let b = 0; b < bytes.length; b += 64) {
+    const w = new Array(64);
+    for (let i = 0; i < 16; i++) w[i] = (bytes[b+i*4]<<24)|(bytes[b+i*4+1]<<16)|(bytes[b+i*4+2]<<8)|bytes[b+i*4+3];
+    for (let i = 16; i < 64; i++) {
+      const s0 = rr(w[i-15],7)^rr(w[i-15],18)^(w[i-15]>>>3);
+      const s1 = rr(w[i-2],17)^rr(w[i-2],19)^(w[i-2]>>>10);
+      w[i] = (w[i-16]+s0+w[i-7]+s1)|0;
+    }
+    let [a,b2,c,d,e,f,g,h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rr(e,6)^rr(e,11)^rr(e,25);
+      const ch = (e&f)^(~e&g);
+      const t1 = (h+S1+ch+K[i]+w[i])|0;
+      const S0 = rr(a,2)^rr(a,13)^rr(a,22);
+      const mj = (a&b2)^(a&c)^(b2&c);
+      const t2 = (S0+mj)|0;
+      h=g; g=f; f=e; e=(d+t1)|0; d=c; c=b2; b2=a; a=(t1+t2)|0;
+    }
+    H = [(H[0]+a)|0,(H[1]+b2)|0,(H[2]+c)|0,(H[3]+d)|0,(H[4]+e)|0,(H[5]+f)|0,(H[6]+g)|0,(H[7]+h)|0];
+  }
+  const out = [];
+  H.forEach((x) => { out.push((x>>>24)&0xff,(x>>>16)&0xff,(x>>>8)&0xff,x&0xff); });
+  return out;
+}
+function bytesToHex(bs) { return bs.map((x) => ("0" + x.toString(16)).slice(-2)).join(""); }
+function hexToBig(hex) { return BigInt("0x" + hex); }
+function bigToHex32(x) { return x.toString(16).padStart(64, "0"); }
+
+const SECP_P = hexToBig("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F");
+const SECP_N = hexToBig("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141");
+const SECP_G = [hexToBig("79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798"), hexToBig("483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8")];
+function modInv(a, m) {
+  let [r0, r1] = [((a % m) + m) % m, m];
+  let [s0, s1] = [1n, 0n];
+  while (r1 > 0n) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  return ((s0 % m) + m) % m;
+}
+function pointAdd(p1, p2) {
+  if (!p1) return p2; if (!p2) return p1;
+  const [x1, y1] = p1, [x2, y2] = p2;
+  let lam;
+  if (x1 === x2) {
+    if (y1 !== y2 || y1 === 0n) return null;
+    lam = (3n * x1 * x1 % SECP_P) * modInv(2n * y1, SECP_P) % SECP_P;
+  } else {
+    lam = ((y2 - y1) % SECP_P + SECP_P) % SECP_P * modInv(x2 - x1, SECP_P) % SECP_P;
+  }
+  const x3 = ((lam * lam - x1 - x2) % SECP_P + SECP_P) % SECP_P;
+  const y3 = ((lam * (x1 - x3) - y1) % SECP_P + SECP_P) % SECP_P;
+  return [x3, y3];
+}
+function pointMul(k, p) {
+  let r = null, add = p;
+  while (k > 0n) { if (k & 1n) r = pointAdd(r, add); add = pointAdd(add, add); k >>= 1n; }
+  return r;
+}
+function secpSign(privHex, hashBytes) {
+  const d = hexToBig(privHex);
+  const z = hexToBig(bytesToHex(hashBytes));
+  while (true) {
+    let kHex = "";
+    for (let i = 0; i < 8; i++) kHex += Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+    const k = hexToBig(kHex) % (SECP_N - 1n) + 1n;
+    const R = pointMul(k, SECP_G);
+    const r = R[0] % SECP_N;
+    if (r === 0n) continue;
+    let s = modInv(k, SECP_N) * ((z + r * d) % SECP_N) % SECP_N;
+    if (s === 0n) continue;
+    let v = Number(R[1] & 1n);
+    if (s > SECP_N / 2n) { s = SECP_N - s; v ^= 1; }
+    return bigToHex32(r) + bigToHex32(s) + v.toString(16).padStart(2, "0");
+  }
+}
+function secpPubHex(privHex) {
+  const P = pointMul(hexToBig(privHex), SECP_G);
+  return bigToHex32(P[0]) + bigToHex32(P[1]);
+}
+// 设备签名：deviceId = sha256(userId)，私钥即 deviceId 字节，签名数据 appId:deviceId:userId:0
+const SECP_APP_ID = "5dde4e1bdf9e4966b387ba58f4b3fdc3";
+function deviceSignature(userId) {
+  const deviceId = bytesToHex(sha256Bytes(userId));
+  const sig = secpSign(deviceId, sha256Bytes(SECP_APP_ID + ":" + deviceId + ":" + userId + ":0"));
+  return { deviceId: deviceId, signature: sig, pubKey: secpPubHex(deviceId) };
+}
+
 function sigHeaders() {
   try { return JSON.parse($prefs.valueForKey("aliyunpan_sig_headers") || "{}"); } catch (e) { return {}; }
 }
 
-async function claimReward(token, url, signInCount, label) {
-  const h = Object.assign({}, sigHeaders(), authHeaders(token));
-  const resp = await post(url, h, { signInDay: String(signInCount) });
+async function ensureUserId(token) {
+  let uid = $prefs.valueForKey("aliyunpan_user_id");
+  if (uid) return uid;
+  const resp = await post("https://api.alipan.com/v2/user/get", authHeaders(token), {});
+  uid = resp.data && resp.data.user_id;
+  if (uid) $prefs.setValueForKey(uid, "aliyunpan_user_id");
+  return uid || "";
+}
+
+async function createDeviceSession(token, ds) {
+  const h = Object.assign({}, authHeaders(token), {
+    "X-Signature": ds.signature,
+    "X-Device-Id": ds.deviceId,
+    "X-Canary": "client=Android,app=adrive,version=v4.1.0"
+  });
+  const resp = await post("https://api.alipan.com/users/v1/users/device/create_session", h, {
+    deviceName: "samsung", modelName: "SM-G9810", nonce: 0,
+    pubKey: ds.pubKey, refreshToken: $prefs.valueForKey(RT_KEY) || ""
+  });
+  console.log("[aliyunpan] create_session HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
+  return resp;
+}
+
+function claimOk(resp) {
   const d = resp.data || {};
-  const result = d.result;
   const msg = d.message || d.display_message || "";
-  // 已领取类响应按成功处理（上午领过、晚上重领时不误报失败）
   if (/已领取|重复|already/i.test(msg)) return { ok: true, text: "已领取" };
-  if (resp.statusCode === 200 && result && (result.description || result.name)) {
-    return { ok: true, text: result.description || result.name };
-  }
+  const result = d.result;
+  if (resp.statusCode === 200 && result && (result.description || result.name)) return { ok: true, text: result.description || result.name };
   if (resp.statusCode === 200 && result && !msg) return { ok: true, text: "已领取" };
-  console.log("[aliyunpan] " + label + " claim resp HTTP " + resp.statusCode + " " + resp.raw.slice(0, 300));
-  return { ok: false, text: msg || ("HTTP " + resp.statusCode) };
+  return null;
+}
+
+async function claimReward(token, url, signInCount, label) {
+  const body = { signInDay: String(signInCount) };
+  const uid = await ensureUserId(token);
+  let resp = null;
+  if (uid) {
+    const ds = deviceSignature(uid);
+    const sigH = Object.assign({}, authHeaders(token), {
+      "X-Signature": ds.signature,
+      "X-Device-Id": ds.deviceId,
+      "X-Canary": "client=Android,app=adrive,version=v4.1.0"
+    });
+    resp = await post(url, sigH, body);
+    console.log("[aliyunpan] " + label + " claim(sig) HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
+    let ok = claimOk(resp);
+    if (ok) return ok;
+    if (resp.statusCode === 403 || /DeviceSessionSignatureInvalid/.test(resp.raw)) {
+      await createDeviceSession(token, ds);
+      resp = await post(url, sigH, body);
+      console.log("[aliyunpan] " + label + " claim(sig+session) HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
+      ok = claimOk(resp);
+      if (ok) return ok;
+    }
+    // 再试：签名 + App 抓到的 wua 套件
+    const suite = sigHeaders();
+    if (suite["x-mini-wua"]) {
+      const mixH = Object.assign({}, authHeaders(token), {
+        "X-Signature": ds.signature, "X-Device-Id": ds.deviceId,
+        "x-mini-wua": suite["x-mini-wua"], "x-sgext": suite["x-sgext"] || "",
+        "x-umt": suite["x-umt"] || "", "X-Canary": suite["X-Canary"] || "client=iOS,app=adrive,version=v6.22.1"
+      });
+      resp = await post(url, mixH, body);
+      console.log("[aliyunpan] " + label + " claim(sig+wua) HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
+      ok = claimOk(resp);
+      if (ok) return ok;
+    }
+  } else {
+    resp = await post(url, authHeaders(token), body);
+    console.log("[aliyunpan] " + label + " claim(no-uid) HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
+    const ok = claimOk(resp);
+    if (ok) return ok;
+  }
+  const d = (resp && resp.data) || {};
+  const msg = d.message || d.display_message || "";
+  return { ok: false, text: msg || ("HTTP " + (resp ? resp.statusCode : 0)) };
 }
 
 async function runTask() {
