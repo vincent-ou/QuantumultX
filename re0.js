@@ -119,7 +119,8 @@ function buildReplay(record, overrideGambler) {
   if (overrideGambler !== undefined && body) {
     try {
       const obj = JSON.parse(body);
-      if (obj && typeof obj === "object" && "is_gambler" in obj) {
+      if (obj && typeof obj === "object" && "is_gambler" in obj && !!obj.is_gambler !== !!overrideGambler) {
+        // 只有赌狗开关和抓包值不同时才改请求体，其余情况原样重放（签名可能认原始字节）
         obj.is_gambler = !!overrideGambler;
         body = JSON.stringify(obj);
       }
