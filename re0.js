@@ -14,8 +14,8 @@ RE0 — 每日签到（抓包重放版）
 - OpenAPI 版已弃用（官方仅限公开应用/长期 V 用户），旧代码在仓库历史里
 
 [rewrite_local]
-^https://re0\.me/api/customer/user/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
-^https://re0\.me/api/public/security/session/refresh url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/current url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 
 [mitm]
@@ -79,7 +79,8 @@ function handleCapture() {
     $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
     const names = Object.keys(headers).join(",");
     console.log("[re0-capture] checkin headers: " + names);
-    console.log("[re0-capture] checkin body: " + (body || "(empty)"));
+    console.log("[re0-capture] checkin body (" + body.length + " chars): " + (body || "(empty)"));
+    if (!body) console.log("[re0-capture] WARN body empty — check snippet uses script-request-body and was refreshed");
     notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
   } else if (url.indexOf("/api/public/security/session/refresh") !== -1) {
     const record = {
@@ -176,6 +177,8 @@ async function runTask() {
   }
 
   const gambler = $prefs.valueForKey(GAMBLER_KEY) === "true";
+  const ageMin = record.capturedAt ? Math.round((Date.now() - record.capturedAt) / 60000) : -1;
+  console.log("[re0] captured request age: " + ageMin + " min, body " + String(record.body || "").length + " chars");
   let resp = await fetchRecord(record, gambler);
   let result = parseResult(resp.body);
   console.log("[re0] checkin replay HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
