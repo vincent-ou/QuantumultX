@@ -459,9 +459,11 @@ async function runSignin() {
     return;
   }
   // 防封：触发后随机延迟 1~30 分钟
-  const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
-  log("随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
-  await sleep(delayMs);
+  if ($prefs.valueForKey("dian115_delay") !== "false") {
+    const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
+    log("随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
+    await sleep(delayMs);
+  }
   if (prefGet(PREF.last) === todayStr()) {
     log("延迟期间已签，跳过");
     return;
