@@ -51,11 +51,15 @@ function todayStr() {
   return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 }
 
+const APP_UA = "AliApp(AYSD/6.22.1) com.alicloud.smartdrive/6.22.1 Version/27.0.1 Channel/201200 Language/zh-Hans-CN /iOS Mobile/iPhone19,7";
+
 function post(url, headers, body) {
   return new Promise((resolve) => {
     const h = Object.assign({
       "Content-Type": "application/json",
-      "User-Agent": UA_POOL[Math.floor(Math.random() * UA_POOL.length)]
+      "User-Agent": APP_UA,
+      "Accept-Language": "zh-Hans-CN",
+      "Referer": "https://member.aliyundrive.com/"
     }, headers || {});
     $task.fetch({ url: url, method: "POST", headers: h, body: JSON.stringify(body || {}) }).then(
       (r) => {
@@ -122,7 +126,7 @@ function authHeaders(token) {
 }
 
 async function claimReward(token, url, signInCount, label) {
-  const resp = await post(url, authHeaders(token), { signInDay: signInCount });
+  const resp = await post(url, authHeaders(token), { signInDay: String(signInCount) });
   const d = resp.data || {};
   const result = d.result;
   if (result && (result.description || result.name)) {
@@ -180,7 +184,7 @@ async function runTask() {
 
   // 领取签到奖励
   await sleep(randInt(1000, 3000));
-  const signClaim = await claimReward(token, "https://member.aliyundrive.com/v1/activity/sign_in_reward", signInCount, "sign");
+  const signClaim = await claimReward(token, "https://member.aliyundrive.com/v1/activity/sign_in_reward?_rx-s=mobile", signInCount, "sign");
   lines.push("领取签到奖励：" + (signClaim.ok ? "成功 " + signClaim.text : "失败 " + signClaim.text));
 
   // 领取备份奖励
@@ -212,7 +216,23 @@ async function runTask() {
     lines.push("补签卡：" + (cd.message || "成功领取 1 张"));
   }
 
-  // 好运瓶
+  // 好运瓶（签到页版：按奖励里的 goodsId 领取）
+  const goodsIds = rewards.map((x) => x && (x.goodsId || x.goods_id)).filter(Boolean);
+  if (goodsIds.length > 0) {
+    await sleep(randInt(1000, 3000));
+    const now = new Date();
+    const month = "" + now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0");
+    const lbResp = await post("https://member.aliyundrive.com/v2/activity/sign_in_luckyBottle?_rx-s=mobile", authHeaders(token), {
+      month: month,
+      signInDay: signInCount,
+      goodsId: goodsIds[0]
+    });
+    const lbd = lbResp.data || {};
+    console.log("[aliyunpan] luckyBottle resp HTTP " + lbResp.statusCode + " " + lbResp.raw.slice(0, 200));
+    if (!lbd.message) lines.push("好运瓶：领取成功");
+  }
+
+  // 好运瓶（瓶子页版）
   let bottles = 0;
   for (let i = 0; i < 5; i++) {
     await sleep(randInt(1000, 3000));
