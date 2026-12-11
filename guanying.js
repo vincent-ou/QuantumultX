@@ -38,12 +38,20 @@ const DOMAINS = [
 ];
 
 const UA_POOL = [
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 ];
-const UA = UA_POOL[Math.floor(Math.random() * UA_POOL.length)];
+// 真人设备 UA 长期稳定、只随系统升级变化：选定后持久化，不再每次随机
+function stableUA(key) {
+  let ua = $prefs.valueForKey(key);
+  if (!ua || UA_POOL.indexOf(ua) < 0) {
+    ua = UA_POOL[Math.floor(Math.random() * UA_POOL.length)];
+    $prefs.setValueForKey(ua, key);
+  }
+  return ua;
+}
+const UA = stableUA("guanying_ua");
 
 function notify(title, subtitle, body) {
   if (typeof $notify !== "undefined") $notify(title, subtitle, body);
