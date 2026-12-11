@@ -6,7 +6,8 @@ GLaDOS — 自动签到 + 积分兑换
 
 说明：
 - 打开任意 GLaDOS 域名的 /console/account 页面抓包保存 Cookie（须含成对 sess 与 sess.sig），同时记录浏览器 UA 防设备校验
-- 定时任务：查状态 → 签到 → 查积分 → 满 500 分自动兑换 plan500
+- 兼容旧版存储：自动读取 GLaDOS_Cookies:<域名> 与 GLaDOS_Domains 里已存的 Cookie，不用重新抓
+- 定时任务：查状态 → 签到 → 查积分；积分兑换默认关闭，BoxJS 里打开开关后满 500 分自动兑换 plan500
 - 防封：触发后随机延迟 1~30 分钟、每天只签一次、请求间随机停顿、失败只重试一次
 - 分流：添加 ProxyFilter.list（策略选 proxy）
 
@@ -24,6 +25,9 @@ const COOKIE_KEY = "glados_cookie";
 const UA_KEY = "glados_ua";
 const DOMAIN_KEY = "glados_domain";
 const LAST_KEY = "glados_last_sign_date";
+const EXCHANGE_SWITCH_KEY = "glados_exchange";
+const LEGACY_COOKIES_PREFIX = "GLaDOS_Cookies";
+const LEGACY_DOMAINS_KEY = "GLaDOS_Domains";
 const EXCHANGE_PLAN = "plan500";
 const EXCHANGE_THRESHOLD = 500;
 const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -128,9 +132,28 @@ async function runTask() {
     $done();
     return;
   }
-  const cookie = $prefs.valueForKey(COOKIE_KEY);
-  const domain = $prefs.valueForKey(DOMAIN_KEY);
-  const ua = $prefs.valueForKey(UA_KEY) || DEFAULT_UA;
+  let cookie = $prefs.valueForKey(COOKIE_KEY);
+  let domain = $prefs.valueForKey(DOMAIN_KEY);
+  let ua = $prefs.valueForKey(UA_KEY) || DEFAULT_UA;
+  if (!cookie || !domain) {
+    // 兼容旧版存储（GLaDOS_Cookies:<域名> + GLaDOS_Domains）
+    try {
+      const domains = JSON.parse($prefs.valueForKey(LEGACY_DOMAINS_KEY) || "[]");
+      for (let i = 0; i < domains.length; i++) {
+        const list = JSON.parse($prefs.valueForKey(LEGACY_COOKIES_PREFIX + ":" + domains[i]) || "[]");
+        if (Array.isArray(list) && list.length > 0) {
+          const first = list[0];
+          if (typeof first === "string") {
+            cookie = first;
+          } else if (first && typeof first.cookie === "string") {
+            cookie = first.cookie;
+            if (typeof first.userAgent === "string" && first.userAgent.trim()) ua = first.userAgent.trim();
+          }
+          if (cookie) { domain = domains[i]; break; }
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
   if (!cookie || !domain) {
     notify("GLaDOS签到", "无 Cookie", "先打开 GLaDOS 的 /console/account 页面抓一次 Cookie");
     $done();
@@ -173,8 +196,9 @@ async function runTask() {
     if (p !== undefined && p !== null) pointsNum = parseInt(parseFloat(p), 10);
   }
 
+  const exchangeEnabled = $prefs.valueForKey(EXCHANGE_SWITCH_KEY) === "true";
   let exchangeText = "跳过";
-  if (code === 0 && pointsNum >= EXCHANGE_THRESHOLD) {
+  if (code === 0 && exchangeEnabled && pointsNum >= EXCHANGE_THRESHOLD) {
     const ex = await api(domain, "/api/user/exchange", "POST", cookie, ua, { planType: EXCHANGE_PLAN });
     exchangeText = ex.data && ex.data.code === 0 ? "兑换成功(" + EXCHANGE_PLAN + ")" : "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
   } else if (code === 0) {
