@@ -5,7 +5,8 @@ RE0 — 每日签到（抓包重放版）
 清理整理：Muse — 2026-12-11
 
 说明：
-- 站内签到接口 POST /api/customer/user/checkin 带 action-proof 防机器人签名，本脚本走抓包重放：你手动签到时脚本存下完整请求，之后每天自动重放
+- 站内签到走页面动作（POST /manager/account 带 Next-Action 头，2026-12-12 实测）或旧 REST 接口 /api/customer/user/checkin，本脚本走抓包重放：你手动签到时脚本存下完整请求，之后每天自动重放
+- 抓包前先打开账号页看脚本记录有没有存活日志（account page seen），没有说明规则没生效，先别点签到
 - 首次使用：开着 RE0.snippet 手动签到一次，收到「已抓到签到请求」通知即完成设置；之后任务每天自动签
 - 若重放失败（签名绑会话过期），通知会提示重新手动签到抓一次
 - 赌狗模式：BoxJS「RE0签到」可开关（默认关=保底，随机 4~10 分；赌狗随机增减、可能扣分）
@@ -14,6 +15,7 @@ RE0 — 每日签到（抓包重放版）
 - OpenAPI 版已弃用（官方仅限公开应用/长期 V 用户），旧代码在仓库历史里
 
 [rewrite_local]
+^https://re0\.me/manager/account url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/current url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
@@ -66,6 +68,27 @@ function handleCapture() {
   const headers = $request.headers || {};
   const cookie = headerGet(headers, "Cookie");
   if (cookie) $prefs.setValueForKey(cookie, COOKIE_KEY);
+
+  if (url.indexOf("/manager/account") !== -1) {
+    // 页面动作签到（2026-12-12 实测：签到 POST 到账号页本身，带 Next-Action 头）
+    const method = ($request.method || "GET").toUpperCase();
+    const action = headerGet(headers, "Next-Action");
+    const body = $request.body || "";
+    if (method === "POST" && (action || /checkin|签到/i.test(body))) {
+      console.log("[re0-capture] action checkin: action=" + String(action).slice(0, 8) + " body=" + body.length + " chars hasCheckin=" + /checkin|签到/i.test(body));
+      if (!body) {
+        console.log("[re0-capture] WARN action body empty — not stored");
+        notify("RE0签到", "抓包不完整", "没抓到请求体：请在 QX 里刷新 RE0.snippet 后，重新手动签到一次");
+        $done({}); return;
+      }
+      const record = { url: url, method: method, headers: headers, body: body, kind: "action", capturedAt: Date.now() };
+      $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
+      notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
+    } else {
+      console.log("[re0-capture] account page seen (rule alive)");
+    }
+    $done({}); return;
+  }
 
   if (url.indexOf("/api/customer/user/checkin") !== -1) {
     const body = $request.body || "";
@@ -173,7 +196,15 @@ function fetchRecord(record, cookieOverride) {
 function parseResult(body) {
   let data = null;
   try { data = JSON.parse(body || ""); } catch (e) { /* ignore */ }
-  if (!data) return { ok: false, reason: "no_json" };
+  if (!data) {
+    // 页面动作重放返回 RSC 流式文本：按字样判定，判定不出不写今日已签标记
+    const text = String(body || "");
+    if (/已签到|已经签到|今日已签|重复签到/.test(text)) return { ok: false, already: true, points: null, message: "今日已签到", proofFail: false };
+    const pm = text.match(/\+(\d+)\s*(积分|分)/);
+    if (/签到成功/.test(text) || pm) return { ok: true, already: false, points: pm ? Number(pm[1]) : null, message: "签到成功", proofFail: false };
+    if (/proof|签名|过期|expired|stale/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
+    return { ok: false, already: false, points: null, message: "", proofFail: false, inconclusive: true };
+  }
   const d = data.data || data;
   const message = d.message || data.message || "";
   const points = (d.points !== undefined) ? d.points : (data.points !== undefined ? data.points : null);
@@ -211,7 +242,9 @@ async function runTask() {
   }
 
   // 赌狗模式由抓包时决定：开关与抓包值不一致时改 body 会毁签名，要求按当前设置重抓
-  const gambler = $prefs.valueForKey(GAMBLER_KEY) === "true";
+  // 页面动作记录的请求体是框架编码、读不出赌狗字段，跳过判定（按抓包时页面选择重放）
+  if (record.kind === "action") console.log("[re0] action record: gambler check skipped");
+  const gambler = record.kind === "action" ? false : $prefs.valueForKey(GAMBLER_KEY) === "true";
   let capturedGambler = null;
   try {
     const obj = JSON.parse(record.body || "");
@@ -274,7 +307,10 @@ async function runTask() {
     return;
   }
 
-  if (result.proofFail || resp.statusCode === 401 || resp.statusCode === 403) {
+  if (result.inconclusive) {
+    console.log("[re0] inconclusive replay body head: " + resp.body.slice(0, 300));
+    notify("RE0签到", "结果待确认", "重放响应判定不出结论，20:05 自动再试；仍不行把脚本记录发回");
+  } else if (result.proofFail || resp.statusCode === 401 || resp.statusCode === 403) {
     notify("RE0签到", "重放失效", "签名会话过期了：明天手动签到时开着规则抓一次（今天已签过的话今天抓不到）");
   } else if (resp.statusCode === 0) {
     notify("RE0签到", "失败", "网络异常，20:05 将自动重试");
