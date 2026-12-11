@@ -6,6 +6,8 @@
 
 (function () {
   var url = $request.url || "";
+  // 只记会员卡相关接口，减少记录噪音
+  if (!/(wallet|myPage|checkRights|getPageInitInfo|getUserRightsLabelSummary|userInfo|member)/i.test(url)) { $done({}); return; }
   var path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
   var host = (url.match(/^https?:\/\/([^/]+)/) || [])[1] || "";
   var body = $response.body || "";
