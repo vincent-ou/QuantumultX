@@ -223,7 +223,11 @@ async function runTask() {
   }
   if (bottles > 0) lines.push("好运瓶：领取 " + bottles + " 个");
 
-  $prefs.setValueForKey(today, LAST_KEY);
+  if (signClaim.ok && backClaim.ok) {
+    $prefs.setValueForKey(today, LAST_KEY);
+  } else {
+    lines.push("领取未完成，今晚 20:05 自动重试");
+  }
   notify("阿里云盘签到" + (nick ? " · " + nick : ""), "第 " + signInCount + " 天", lines.join("\n"));
   $done();
 }
