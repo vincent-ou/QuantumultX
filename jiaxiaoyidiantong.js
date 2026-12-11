@@ -13,12 +13,12 @@
   var body = $response.body;
   var url = $request.url || "";
   var path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
-  var END_DATE = "2099-12-31";
-  var END_TS = Date.UTC(2099, 11, 31) / 1000;
+  // 到期取 10 年后：2099 的 residualSecond 约 23 亿秒，超过 32 位整数上限，
+  // 客户端模型按 Int32 解析会失败报"网络不给力"（2026-12-11 真机）
+  var END_DATE = "2036-12-31";
+  var END_TS = Date.UTC(2036, 11, 31) / 1000;
   var BEGIN_DATE = "2022-06-29";
 
-  // 命中日志：真机在脚本记录搜 [jxydt] 即可确认规则有没有打中
-  try { console.log("[jxydt] hit " + path); } catch (e) {}
 
   function residual() {
     return String(Math.max(0, END_TS - Math.floor(Date.now() / 1000)));
@@ -34,6 +34,17 @@
   function like(orig, num) { return typeof orig === "number" ? num : String(num); }
 
   function patchRights(o) {
+    // *_EXP 是体验权益：保持未开通（整键删除会让 App 解析失败，已真机验证）
+    if (typeof o.rightsType === "string" && /_EXP$/.test(o.rightsType)) {
+      o.status = like(o.status, 5);
+      if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, 0);
+      if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+      else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
+      return;
+    }
+    // 清空体验策略，免得卡片按它显示体验会员
+    if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+    else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
     o.status = like(o.status, 2);
     if ("endTime" in o) o.endTime = String(o.endTime).indexOf("到期") >= 0 ? END_DATE + "到期" : END_DATE;
     if ("beginTime" in o && !o.beginTime) o.beginTime = BEGIN_DATE;
@@ -41,42 +52,61 @@
     if ("overdueSecond" in o) o.overdueSecond = like(o.overdueSecond, 0);
     if ("deviceOverflow" in o) o.deviceOverflow = like(o.deviceOverflow, 0);
     if ("level" in o && !o.level) o.level = 1;
+    // ordinary=0 是体验会员标记，正式会员置 1（2026-12-11 真机：徽章已亮但卡片显示体验会员待升级）
+    if ("ordinary" in o) o.ordinary = like(o.ordinary, 1);
     // 次数型权益：剩余次数补满
     var total = Number(o.numTotal) || Number(o.totalNum) || 0;
     if ("residueNum" in o && total > 0) o.residueNum = like(o.residueNum, total);
   }
 
-  function walk(o) {
+  function dropExp(o) {
     if (!o || typeof o !== "object") return;
-    if (isRights(o)) patchRights(o);
-    if (Array.isArray(o)) { o.forEach(walk); return; }
-    Object.keys(o).forEach(function (k) { walk(o[k]); });
+    if (Array.isArray(o)) { o.forEach(dropExp); return; }
+    Object.keys(o).forEach((k) => {
+      const v = o[k];
+      if (v && typeof v === "object" && v.__dropExp) delete o[k];
+      else dropExp(v);
+    });
+  }
+  function walk(o, strict) {
+    if (!o || typeof o !== "object") return;
+    if (strict ? (typeof o.rightsType === "string") : isRights(o)) patchRights(o);
+    // rights/checkRights 的 {enable, rightsNo} 项：不管嵌在哪一层都置 1（类型保持服务端原样）
+    if ("enable" in o && "rightsNo" in o) o.enable = like(o.enable, 1);
+    if (Array.isArray(o)) { o.forEach(function (v) { walk(v, strict); }); return; }
+    Object.keys(o).forEach(function (k) { walk(o[k], strict); });
   }
 
-  // 服务端未返回的权益键补齐完整对象，客户端按 result.<权益>.status 判断时也能放行
+  // 服务端未返回的权益键补齐：克隆服务端已有权益对象的完整形状再改字段，
+  // 避免手写形状与客户端模型对不上导致解析失败（真机出现过"网络不给力"）
   var KNOWN_RIGHTS = [
-    "VIP", "SVIP", "SVIP_LIVECAMP", "SVIP_EXP", "VIP_KM1_EXP", "VIP_KM4_EXP",
+    "VIP", "SVIP", "SVIP_LIVECAMP",
     "RELIABLE_VIP_KM1", "RELIABLE_VIP_KM4",
     "SPEED_VIP_KM1", "SPEED_VIP_KM2", "SPEED_VIP_KM3", "SPEED_VIP_KM4",
-    "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1",
+    "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1", "REAL_SIMULATE_KM1",
     "U3D_KM2", "U3D_KM3", "U3D_ALL_KM2"
   ];
   function fillMissingRights(result) {
+    var template = null;
+    Object.keys(result).forEach(function (k) {
+      if (!template && result[k] && typeof result[k] === "object" && typeof result[k].rightsType === "string") template = result[k];
+    });
+    if (!template) return;
     KNOWN_RIGHTS.forEach(function (name) {
       if (!result[name] || typeof result[name] !== "object") {
-        result[name] = {
-          status: "2",
-          beginTime: BEGIN_DATE,
-          endTime: END_DATE,
-          userBindDeviceList: [],
-          level: 1,
-          overdueSecond: "0",
-          deviceOverflow: "0",
-          resourceId: "",
-          rightsType: name,
-          residualSecond: residual(),
-          description: null
-        };
+        var o = JSON.parse(JSON.stringify(template));
+        o.rightsType = name;
+        o.status = like(o.status, 2);
+        if ("endTime" in o) o.endTime = END_DATE;
+        if ("beginTime" in o) o.beginTime = BEGIN_DATE;
+        if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, Number(residual()));
+        if ("overdueSecond" in o) o.overdueSecond = like(o.overdueSecond, 0);
+        if ("deviceOverflow" in o) o.deviceOverflow = like(o.deviceOverflow, 0);
+        if ("level" in o) o.level = 1;
+        if ("ordinary" in o) o.ordinary = like(o.ordinary, 1);
+        if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+        else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
+        result[name] = o;
       }
     });
   }
@@ -100,7 +130,7 @@
   if (!result || typeof result !== "object") { $done({}); return; }
 
   if (path.indexOf("/store/batchCheckRights") >= 0 || path.indexOf("/store/h5/batchCheckRights") >= 0) {
-    walk(result);
+    walk(result); dropExp(result);
     fillMissingRights(result);
     obj.code = 0;
     if (!obj.msg) obj.msg = "ok";
@@ -109,18 +139,18 @@
     if (result.rights && typeof result.rights === "object") {
       Object.keys(result.rights).forEach(function (k) {
         var r = result.rights[k];
-        if (r && typeof r === "object") r.enable = "1";
+        if (r && typeof r === "object" && "enable" in r) r.enable = like(r.enable, 1);
       });
     }
-    walk(result);
+    walk(result); dropExp(result);
   } else if (path.indexOf("/store/checkRightsOnFunction") >= 0) {
     // 按功能查验：答题技巧 / 顽固错题 / 训练考场类放行
     if (/placeType=(TRAIN_EXAM|OverRepeatWrong|EXAM_SKILL)/i.test(url) && "replyResult" in result) {
       result.replyResult = true;
     }
-    walk(result);
+    walk(result); dropExp(result);
   } else if (path.indexOf("/store/checkRights") >= 0 || path.indexOf("/store/h5/checkRights") >= 0) {
-    walk(result);
+    walk(result); dropExp(result);
     obj.code = 0;
     if (!obj.msg) obj.msg = "ok";
   } else if (path.indexOf("/sns/exam/getQuestionInfo") >= 0) {
@@ -158,11 +188,13 @@
   } else if (path.indexOf("/intellectWaterfall/find") >= 0) {
     result.data = null;
   } else if (path.indexOf("popRealExamProcess") >= 0) {
-    result.isShow = "0"; // 隐藏真考流程付费弹窗，其余字段保留服务端原样
+    if ("isShow" in result) result.isShow = like(result.isShow, 0); // 隐藏真考流程付费弹窗，其余字段保留服务端原样
   } else if (path.indexOf("getUserRightsLabelSummary") >= 0) {
     result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
   } else {
-    walk(result); // getPageInitInfo 等：遍历改写所有权益对象
+    // getPageInitInfo 等页面初始化响应：只改 rightsType 明确的权益对象，
+    // 宽松匹配会误改页面里的 status/endTime 字段导致解析失败（真机"网络不给力"）
+    walk(result, true); dropExp(result);
   }
 
   $done({ body: JSON.stringify(obj) });
