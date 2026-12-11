@@ -2,8 +2,8 @@
 # 说明：抓包重放版。首次开着本规则手动签到一次，脚本存下签到请求后每天自动重放；分流添加 ProxyFilter.list（策略选 proxy）
 
 [rewrite_local]
-^https://re0\.me/api/customer/user/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
-^https://re0\.me/api/public/security/session/refresh url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/current url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 
 [mitm]
