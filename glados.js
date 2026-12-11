@@ -345,17 +345,24 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
 
   let exchangeText = "跳过";
   // 今日已手动签过（code=1）的账号同样兑换：抓请求头那次手动签到不该把兑换挡掉
+  // 优先 plan500（500 分兑 100 天，费率更优），被拒再退 plan100（100 分兑 10 天，现行界面档位）
   if ((code === 0 || code === 1) && exchangeEnabled) {
-    if (pointsNum >= exchangeThreshold) {
-      const ex = await apiWithRetry(account, "/api/user/exchange", "POST", { planType: EXCHANGE_PLAN });
-      if (ex.data && ex.data.code === 0) {
-        exchangeText = "兑换成功(" + EXCHANGE_PLAN + ")";
-        pointsNum = await fetchPoints();
-      } else {
+    const plans = [];
+    if (pointsNum >= Math.max(exchangeThreshold, 500)) plans.push("plan500");
+    if (pointsNum >= 100) plans.push("plan100");
+    if (plans.length === 0) {
+      exchangeText = "积分不足";
+    } else {
+      exchangeText = "兑换失败";
+      for (let p = 0; p < plans.length; p++) {
+        const ex = await apiWithRetry(account, "/api/user/exchange", "POST", { planType: plans[p] });
+        if (ex.data && ex.data.code === 0) {
+          exchangeText = "兑换成功(" + plans[p] + ")";
+          pointsNum = await fetchPoints();
+          break;
+        }
         exchangeText = "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
       }
-    } else {
-      exchangeText = "积分不足";
     }
   }
 
