@@ -247,6 +247,9 @@ async function runTask() {
     }
   }
 
+  // 真人流程里会话刷新是页面后台动作、点签到在几秒后，刷新与签到之间留真人间隔
+  if (refreshRecord) await sleep(randInt(2000, 6000));
+
   const ageMin = record.capturedAt ? Math.round((Date.now() - record.capturedAt) / 60000) : -1;
   console.log("[re0] captured request age: " + ageMin + " min, body " + String(record.body || "").length + " chars");
   let resp = await fetchRecord(record, cookieOverride);
