@@ -55,14 +55,19 @@ function extractNonce(html) {
 }
 
 function parseSignResult(body) {
+  const raw = String(body == null ? "" : body).trim();
+  // WP admin-ajax 在 nonce 校验失败时返回纯文本 -1，未登录/动作无效返回 0
+  if (raw === "-1" || raw === "0") {
+    return { ok: false, authOrNonce: true, text: "服务端拒绝（返回 " + raw + "），nonce 或登录态失效" };
+  }
   let j = null;
   try { j = JSON.parse(body); } catch (e) {}
-  if (!j) return { ok: false, text: "响应无法解析：" + String(body).slice(0, 120) };
+  if (!j || typeof j !== "object") return { ok: false, text: "响应无法解析：" + raw.slice(0, 120) };
   const msg = j.msg || "";
   if (String(j.status) === "1") {
     return { ok: true, text: msg + "，+" + (j.coin || "?") + " 积分，总计 " + (j.total ?? "?") };
   }
-  if (/已签到|已经签到|重复/.test(msg)) return { ok: true, text: "今日已签到（" + msg + "）" };
+  if (/已签到|已经签到|今日已签/.test(msg)) return { ok: true, text: "今日已签到（" + msg + "）" };
   return { ok: false, text: msg || ("status=" + j.status) };
 }
 
@@ -135,7 +140,8 @@ async function loginWithPassword(username, password) {
         "User-Agent": UA,
         "Referer": loginUrl
       },
-      body: body
+      body: body,
+      opts: { redirection: false }
     }).then((resp) => resolve(resp), () => resolve(null));
   });
   if (!r) return null;
@@ -172,6 +178,11 @@ async function signIn() {
   const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
   console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
   await sleep(delayMs);
+  if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
+    console.log("喵喵iOS签到：延迟期间已签，跳过");
+    $done();
+    return;
+  }
   let cookie = $prefs.valueForKey(COOKIE_KEY);
   const username = $prefs.valueForKey(USER_KEY);
   const password = $prefs.valueForKey(PASS_KEY);
@@ -205,8 +216,8 @@ async function signIn() {
   }
   await sleep(1500 + Math.floor(Math.random() * 3500));
   let r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
-  if (!r) {
-    // 防封：失败只重试一次，间隔随机，不轰炸
+  if (!r || r.statusCode === 429 || r.statusCode >= 500) {
+    // 防封：瞬时失败只重试一次，间隔随机，不轰炸
     await sleep(30000 + Math.floor(Math.random() * 60000));
     r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
   }
@@ -216,13 +227,25 @@ async function signIn() {
     return;
   }
   let res = parseSignResult(r.body);
-  if (!res.ok && /nonce|过期|失效|invalid/i.test(res.text)) {
-    // nonce 可能轮换：重新抓 nonce 再签一次
-    console.log("喵喵iOS签到：nonce 可能失效，重新抓取后重试");
+  if (!res.ok && (res.authOrNonce || /nonce|过期|失效|invalid/i.test(res.text))) {
+    // nonce 可能轮换或登录态半失效：先重抓 nonce 再签一次，仍失败且有密码则重登录后再签
+    console.log("喵喵iOS签到：nonce/登录态可能失效，重抓 nonce 后重试");
     const freshNonce = await fetchNonce(cookie);
     if (freshNonce && freshNonce !== nonce) {
       const r2 = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + freshNonce);
       if (r2) res = parseSignResult(r2.body);
+    }
+    if (!res.ok && res.authOrNonce && hasPassword) {
+      console.log("喵喵iOS签到：重登录后重试");
+      const fresh = await loginWithPassword(username, password);
+      if (fresh) {
+        cookie = fresh;
+        const n3 = await fetchNonce(cookie);
+        if (n3) {
+          const r3 = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + n3);
+          if (r3) res = parseSignResult(r3.body);
+        }
+      }
     }
   }
   if (res.ok) $prefs.setValueForKey(todayStr(), LAST_KEY);
@@ -232,7 +255,7 @@ async function signIn() {
 
 if (typeof $request !== "undefined" && $request.headers) {
   const cookie = $request.headers["Cookie"] || $request.headers["cookie"];
-  if (cookie && /wordpress_logged_in|wp-settings/.test(cookie)) {
+  if (cookie && /wordpress_logged_in/.test(cookie)) {
     const old = $prefs.valueForKey(COOKIE_KEY);
     if (old !== cookie) {
       $prefs.setValueForKey(cookie, COOKIE_KEY);
