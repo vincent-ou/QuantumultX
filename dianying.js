@@ -348,6 +348,8 @@ async function signedRequest(ctx, method, path, bodyObj, currentPath) {
       log("challenge 请求失败: " + e);
     }
 
+    // 页面 JS 拿到 challenge 后还要生成密钥、渲染，注册会话前留一小段真人间隔
+    await sleep(600 + Math.floor(Math.random() * 1200));
     try {
       const sessHeaders = Object.assign({}, baseHeaders, { "Content-Type": "application/json" });
       const c2 = jarToCookie(ctx.jar);
@@ -492,6 +494,8 @@ async function runSignin() {
   }
   if (!hasCookie && hasPassword) {
     if (!(await loginWithPassword(ctx, email, password))) return;
+    // 登录后真人要跳转到签到页再点签到，留真人间隔
+    await sleep(2000 + Math.floor(Math.random() * 3000));
   }
 
   let outcome = reportSignin(await signedWithRetry(ctx, "POST", "/api/portal/signin", { mode: SIGNIN_MODE }, "/me/signin"));
@@ -502,6 +506,7 @@ async function runSignin() {
       ctx.warmed = false;
       ctx.session = null;
       if (!(await loginWithPassword(ctx, email, password))) return;
+      await sleep(2000 + Math.floor(Math.random() * 3000));
       outcome = reportSignin(await signedWithRetry(ctx, "POST", "/api/portal/signin", { mode: SIGNIN_MODE }, "/me/signin"));
       if (outcome === "auth") {
         notify("登录失效（401）", "重新登录后签到仍被拒，今天记得手动签到");
