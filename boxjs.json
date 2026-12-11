@@ -39,7 +39,8 @@
       ],
       "keys": [
         "dian115_email",
-        "dian115_password"
+        "dian115_password",
+        "dian115_delay"
       ],
       "settings": [
         {
@@ -55,6 +56,13 @@
           "val": null,
           "type": "input",
           "desc": "癫影登录密码（只存本地）"
+        },
+        {
+          "id": "dian115_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ]
     },
@@ -68,7 +76,8 @@
       ],
       "keys": [
         "mmios_username",
-        "mmios_password"
+        "mmios_password",
+        "mmios_delay"
       ],
       "settings": [
         {
@@ -84,6 +93,13 @@
           "val": null,
           "type": "input",
           "desc": "喵喵iOS 密码（只存本地）"
+        },
+        {
+          "id": "mmios_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ]
     },
@@ -97,7 +113,8 @@
       ],
       "keys": [
         "guanying_username",
-        "guanying_password"
+        "guanying_password",
+        "guanying_delay"
       ],
       "settings": [
         {
@@ -113,6 +130,13 @@
           "val": null,
           "type": "input",
           "desc": "观影密码（只存本地）"
+        },
+        {
+          "id": "guanying_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ]
     },
@@ -123,7 +147,8 @@
       "repo": "https://github.com/vincent-ou/QuantumultX",
       "keys": [
         "glados_exchange",
-        "glados_exchange_threshold"
+        "glados_exchange_threshold",
+        "glados_delay"
       ],
       "settings": [
         {
@@ -139,6 +164,13 @@
           "val": "500",
           "type": "number",
           "desc": "积分达到这个数才兑换，默认 500"
+        },
+        {
+          "id": "glados_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ],
       "descs_html": [
@@ -155,7 +187,8 @@
       "author": "Muse",
       "repo": "https://github.com/vincent-ou/QuantumultX",
       "keys": [
-        "re0_gambler"
+        "re0_gambler",
+        "re0_delay"
       ],
       "settings": [
         {
@@ -164,6 +197,13 @@
           "val": "false",
           "type": "boolean",
           "desc": "关=保底签到（随机 4~10 分）；开=赌狗签到（随机增减，可能扣分）"
+        },
+        {
+          "id": "re0_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ],
       "descs_html": [
@@ -201,10 +241,11 @@
         },
         {
           "id": "xiaomiyundong_delay",
-          "name": "随机延迟（true/false）",
+          "name": "随机延迟 1~30 分钟",
           "val": "true",
-          "type": "text",
-          "placeholder": "true"
+          "type": "boolean",
+          "placeholder": "true",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
         }
       ]
     },
@@ -227,6 +268,31 @@
       ],
       "descs_html": [
         "多账号版：打开什么值得买 App 任意页面自动抓 Cookie，按 smzdm_id 识别账号，不用在这里填。"
+      ],
+      "icons": [
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
+      ]
+    },
+    {
+      "id": "AliYunPan",
+      "name": "阿里云盘签到",
+      "author": "Muse",
+      "repo": "https://github.com/vincent-ou/QuantumultX",
+      "keys": [
+        "aliyunpan_delay"
+      ],
+      "settings": [
+        {
+          "id": "aliyunpan_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+        }
+      ],
+      "descs_html": [
+        "令牌自动导入旧脚本存的登录信息，不用在这里填。"
       ],
       "icons": [
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
