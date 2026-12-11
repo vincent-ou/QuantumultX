@@ -1,0 +1,11 @@
+# GLaDOS — 规则（配合 glados.js 使用）
+# 说明：打开任意 GLaDOS 域名的 /console/account 页面抓 Cookie；分流添加 ProxyFilter.list（策略选 proxy）
+
+[rewrite_local]
+^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+
+[task_local]
+5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js, tag=GLaDOS签到, enabled=true
+
+[mitm]
+hostname = glados.network, glados.rocks, glados.one, glados.space, glados.cloud, glados.vip, glados-facility.com, railgun.info
