@@ -1,0 +1,5 @@
+# RE0 — 规则（配合 re0.js 使用）
+# 说明：走 RE0 官方 OpenAPI 签到，无需重写/MITM；先在 RE0「我的应用」创建应用并完成授权，把 Secret 和 code 填进 BoxJS「RE0签到」；分流添加 ProxyFilter.list（策略选 proxy）
+
+[task_local]
+5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js, tag=RE0签到, enabled=true
