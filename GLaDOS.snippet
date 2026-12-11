@@ -2,11 +2,11 @@
 # 说明：手动签到一次抓签到请求头（优先），或打开 /console/account 抓 Cookie；分流添加 ProxyFilter.list（策略选 proxy）
 
 [rewrite_local]
-^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
-^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 
 [task_local]
 5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js, tag=GLaDOS签到, enabled=true
 
 [mitm]
-hostname = glados.network, glados.rocks, glados.one, glados.space, glados.cloud, glados.vip, glados-facility.com, railgun.info
+hostname = glados.network, *.glados.network, glados.rocks, *.glados.rocks, glados.one, *.glados.one, glados.space, *.glados.space, glados.cloud, *.glados.cloud, glados.vip, *.glados.vip, glados-facility.com, *.glados-facility.com, railgun.info, *.railgun.info
