@@ -67,16 +67,21 @@
     KNOWN_RIGHTS.forEach(function (name) {
       if (!result[name] || typeof result[name] !== "object") {
         result[name] = {
-          status: "2",
+          status: 2,
           beginTime: BEGIN_DATE,
           endTime: END_DATE,
           userBindDeviceList: [],
           level: 1,
-          overdueSecond: "0",
-          deviceOverflow: "0",
+          ordinary: 1,
+          overdueSecond: 0,
+          deviceOverflow: 0,
           resourceId: "",
           rightsType: name,
-          residualSecond: residual(),
+          residualSecond: Number(residual()),
+          numTotal: 0,
+          residueNum: 0,
+          totalNum: 0,
+          experienceStrategyList: [],
           description: null
         };
       }
@@ -160,7 +165,7 @@
   } else if (path.indexOf("/intellectWaterfall/find") >= 0) {
     result.data = null;
   } else if (path.indexOf("popRealExamProcess") >= 0) {
-    result.isShow = "0"; // 隐藏真考流程付费弹窗，其余字段保留服务端原样
+    if ("isShow" in result) result.isShow = like(result.isShow, 0); // 隐藏真考流程付费弹窗，其余字段保留服务端原样
   } else if (path.indexOf("getUserRightsLabelSummary") >= 0) {
     result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
   } else {
