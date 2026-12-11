@@ -173,6 +173,40 @@
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
       ]
+    },
+    {
+      "id": "XiaoMiYunDong",
+      "name": "小米运动刷步",
+      "author": "Muse",
+      "repo": "https://github.com/vincent-ou/QuantumultX",
+      "keys": [
+        "xiaomiyundong_accounts",
+        "xiaomiyundong_mode",
+        "xiaomiyundong_delay"
+      ],
+      "settings": [
+        {
+          "id": "xiaomiyundong_accounts",
+          "name": "账号（每行一个：账号 密码 最小步数 最大步数）",
+          "val": "",
+          "type": "textarea",
+          "placeholder": "13800138000 密码 10000 19999"
+        },
+        {
+          "id": "xiaomiyundong_mode",
+          "name": "模式（increment=递增，once=一次）",
+          "val": "increment",
+          "type": "text",
+          "placeholder": "increment"
+        },
+        {
+          "id": "xiaomiyundong_delay",
+          "name": "随机延迟（true/false）",
+          "val": "true",
+          "type": "text",
+          "placeholder": "true"
+        }
+      ]
     }
   ],
   "author": "Muse",
