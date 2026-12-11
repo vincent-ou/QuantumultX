@@ -1,0 +1,6 @@
+# 驾校一点通 — 规则（配合 jiaxiaoyidiantong.js 使用）
+[rewrite_local]
+^https://vipapi\.jxedt\.com/.*(batchCheckRights|checkRights|popRealExamProcess|getUserRightsLabelSummary|getPageInitInfo) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+
+[mitm]
+hostname = vipapi.jxedt.com
