@@ -199,9 +199,11 @@ async function runTask() {
     return;
   }
 
-  const delayMin = randInt(1, 30);
-  console.log("RE0签到：随机延迟 " + delayMin + " 分钟后签到");
-  await sleep(delayMin * 60000);
+  if ($prefs.valueForKey("re0_delay") !== "false") {
+    const delayMin = randInt(1, 30);
+    console.log("RE0签到：随机延迟 " + delayMin + " 分钟后签到");
+    await sleep(delayMin * 60000);
+  }
   if ($prefs.valueForKey(LAST_KEY) === today) {
     console.log("RE0签到：延迟期间已签，跳过");
     $done();
