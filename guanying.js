@@ -219,9 +219,11 @@ async function runTask() {
     $done();
     return;
   }
-  const delayMin = 1 + Math.floor(Math.random() * 30);
-  console.log("观影登录：随机延迟 " + delayMin + " 分钟后登录");
-  await sleep(delayMin * 60000);
+  if ($prefs.valueForKey("guanying_delay") !== "false") {
+    const delayMin = 1 + Math.floor(Math.random() * 30);
+    console.log("观影登录：随机延迟 " + delayMin + " 分钟后登录");
+    await sleep(delayMin * 60000);
+  }
   if ($prefs.valueForKey(LAST_KEY) === today) {
     console.log("观影登录：延迟期间已登录，跳过");
     $done();
