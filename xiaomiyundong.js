@@ -272,8 +272,22 @@ function buildDataJson(steps, deviceId) {
       if (idx < bytes.length) bytes[idx] = vals[i];
     });
   });
+  // 心率数据：按分段生成（活动时段心率升高、静息时段随机游走、夜间无数据），
+  // 不再每天复用同一份模板心率曲线，避免逐日完全一致的指纹
+  const hrBytes = new Uint8Array(1440).fill(255);
+  const hrTarget = { 1: [85, 105], 3: [100, 125], 4: [125, 155] };
+  let hr = randInt(60, 68);
+  for (let m = 360; m <= nowMinute && m < 1440; m++) {
+    const st = stages.find((s) => m >= s.start && m < s.stop);
+    let target;
+    if (st) target = randInt(hrTarget[st.mode][0], hrTarget[st.mode][1]);
+    else target = randInt(58, 72);
+    hr += Math.max(-4, Math.min(4, target - hr)) + randInt(-2, 2);
+    hr = Math.max(50, Math.min(180, hr));
+    hrBytes[m] = hr;
+  }
   const dataJson = [{
-    data_hr: TEMPLATE_HR,
+    data_hr: bytesToB64(hrBytes),
     date: todayStr(),
     data: [{ start: 0, stop: 1439, value: bytesToB64(bytes), tz: 32, did: deviceId, src: 24 }],
     summary: JSON.stringify(summary),
