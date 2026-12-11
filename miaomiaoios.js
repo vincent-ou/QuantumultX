@@ -175,9 +175,11 @@ async function signIn() {
     return;
   }
   // 防封：触发后随机延迟 1~30 分钟，避免每天同一秒请求
-  const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
-  console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
-  await sleep(delayMs);
+  if ($prefs.valueForKey("mmios_delay") !== "false") {
+    const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
+    console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
+    await sleep(delayMs);
+  }
   if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
     console.log("喵喵iOS签到：延迟期间已签，跳过");
     $done();
