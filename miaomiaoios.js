@@ -133,6 +133,8 @@ async function loginWithPassword(username, password) {
     const set = collectSetCookies(page.headers);
     if (set) cookie = set + "; " + cookie;
   }
+  // 真人要填账号密码，提交登录前留打字间隔
+  await sleep(2000 + Math.floor(Math.random() * 3000));
   const body = "log=" + encodeURIComponent(username) +
     "&pwd=" + encodeURIComponent(password) +
     "&wp-submit=" + encodeURIComponent("登录") +
@@ -242,6 +244,7 @@ async function signIn() {
     console.log("喵喵iOS签到：nonce/登录态可能失效，重抓 nonce 后重试");
     const freshNonce = await fetchNonce(cookie);
     if (freshNonce && freshNonce !== nonce) {
+      await sleep(1500 + Math.floor(Math.random() * 3500)); // 与主路径一致：拿到 nonce 后停顿再点签到
       const r2 = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + freshNonce);
       if (r2) res = parseSignResult(r2.body);
     }
