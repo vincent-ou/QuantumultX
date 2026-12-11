@@ -274,7 +274,13 @@ function captureCookie() {
 // ---------- 带 BrowserProof 签名的请求 ----------
 async function fetchJson(options) {
   options.opts = Object.assign({}, options.opts || {}, { policy: POLICY });
-  const resp = await $task.fetch(options);
+  let resp;
+  try {
+    resp = await $task.fetch(options);
+  } catch (e) {
+    // 网络层失败统一成 status 0，调用方按网络异常处理，不误报脚本异常
+    return { status: 0, headers: {}, body: "", data: null };
+  }
   let data = null;
   try { data = JSON.parse(resp.body || ""); } catch (e) {}
   return { status: resp.statusCode, headers: resp.headers || {}, body: resp.body || "", data };
@@ -391,7 +397,7 @@ async function signedRequest(ctx, method, path, bodyObj, currentPath) {
 async function signedWithRetry(ctx, method, path, bodyObj, currentPath) {
   let result = await signedRequest(ctx, method, path, bodyObj, currentPath);
   const code = result.data && result.data.code;
-  if ((code === "browser_proof_required" || code === "browser_proof_invalid") && result.status !== 200) {
+  if ((code === "browser_proof_required" || code === "browser_proof_invalid")) {
     log("proof 失效（" + code + "），刷新后重试一次");
     ctx.session = null;
     await sleep(300);
@@ -403,16 +409,18 @@ async function signedWithRetry(ctx, method, path, bodyObj, currentPath) {
 // ---------- 登录与签到 ----------
 async function loginWithPassword(ctx, email, password) {
   log("使用邮箱密码登录…");
+  const jarBefore = jarToCookie(ctx.jar);
   const result = await signedWithRetry(ctx, "POST", "/api/portal/auth/login", { email, password }, "/login");
   const data = result.data || {};
   if (result.status >= 200 && result.status < 300) {
     const cookie = jarToCookie(ctx.jar);
-    if (cookie) {
+    // 登录响应必须新下发 Cookie 才算真登录成功（预热阶段的 Cookie 不算）
+    if (cookie && cookie !== jarBefore) {
       prefSet(PREF.cookie, cookie);
       log("登录成功，已缓存 Cookie");
       return true;
     }
-    notify("登录成功但没拿到 Cookie", "服务器返回字段：" + (Object.keys(data).join(", ") || "无"));
+    notify("登录未拿到新 Cookie", "服务器返回字段：" + (Object.keys(data).join(", ") || "无") + "，登录可能未真正成功");
     return false;
   }
   const msg = data.msg || data.message || data.code || "服务器没有返回说明";
@@ -436,9 +444,13 @@ function reportSignin(result) {
     return "done";
   }
   if (result.status === 401) return "auth";
-  notify("签到失败（HTTP " + result.status + "）", (msg || data.code || "服务器没有返回说明") + "。请确认走的是海外节点");
+  if (result.status === 0) {
+    notify("签到失败（网络异常）", "请求没发出去，20:05 将自动重试");
+    return "fail";
+  }
+  notify("签到失败（HTTP " + result.status + "）", (msg || data.code || "服务器没有返回说明") + "。20:05 将自动重试，请确认走的是海外节点");
   log("失败响应: " + (result.body || "").slice(0, 300));
-  return "done";
+  return "fail";
 }
 
 async function runSignin() {
@@ -450,6 +462,10 @@ async function runSignin() {
   const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
   log("随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
   await sleep(delayMs);
+  if (prefGet(PREF.last) === todayStr()) {
+    log("延迟期间已签，跳过");
+    return;
+  }
 
   const email = prefGet(PREF.email);
   const password = prefGet(PREF.password);
@@ -482,6 +498,7 @@ async function runSignin() {
       log("登录状态失效，用密码重新登录后重试签到");
       ctx.jar = {};
       ctx.warmed = false;
+      ctx.session = null;
       if (!(await loginWithPassword(ctx, email, password))) return;
       outcome = reportSignin(await signedWithRetry(ctx, "POST", "/api/portal/signin", { mode: SIGNIN_MODE }, "/me/signin"));
       if (outcome === "auth") {
