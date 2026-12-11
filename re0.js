@@ -69,18 +69,30 @@ function handleCapture() {
 
   if (url.indexOf("/api/customer/user/checkin") !== -1) {
     const body = $request.body || "";
+    const method = ($request.method || "POST").toUpperCase();
+    const names = Object.keys(headers).join(",");
+    console.log("[re0-capture] checkin headers: " + names);
+    console.log("[re0-capture] checkin body (" + body.length + " chars): " + (body || "(empty)"));
+    if (method !== "POST") {
+      console.log("[re0-capture] skip non-POST checkin");
+      $done({}); return;
+    }
+    let bodyOk = false;
+    try { bodyOk = !!JSON.parse(body); } catch (e) { bodyOk = false; }
+    if (!body || !bodyOk) {
+      // 空/坏 body 不写存档、不覆盖旧记录：多半是规则没刷新到 script-request-body
+      console.log("[re0-capture] WARN body empty/invalid — not stored, refresh snippet and re-capture");
+      notify("RE0签到", "抓包不完整", "没抓到请求体：请在 QX 里刷新 RE0.snippet 后，重新手动签到一次");
+      $done({}); return;
+    }
     const record = {
       url: url,
-      method: $request.method || "POST",
+      method: method,
       headers: headers,
       body: body,
       capturedAt: Date.now()
     };
     $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
-    const names = Object.keys(headers).join(",");
-    console.log("[re0-capture] checkin headers: " + names);
-    console.log("[re0-capture] checkin body (" + body.length + " chars): " + (body || "(empty)"));
-    if (!body) console.log("[re0-capture] WARN body empty — check snippet uses script-request-body and was refreshed");
     notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
   } else if (url.indexOf("/api/public/security/session/refresh") !== -1) {
     const record = {
@@ -106,34 +118,54 @@ function loadRecord(key) {
   }
 }
 
-function buildReplay(record, overrideGambler) {
+function buildReplay(record, cookieOverride) {
   const headers = {};
   for (const k in record.headers) {
     const lower = k.toLowerCase();
     if (lower === "host" || lower === "content-length" || lower === "connection") continue;
     headers[k] = record.headers[k];
   }
-  const freshCookie = $prefs.valueForKey(COOKIE_KEY);
-  if (freshCookie) headers["Cookie"] = freshCookie;
-  let body = record.body || "";
-  if (overrideGambler !== undefined && body) {
-    try {
-      const obj = JSON.parse(body);
-      if (obj && typeof obj === "object" && "is_gambler" in obj && !!obj.is_gambler !== !!overrideGambler) {
-        // 只有赌狗开关和抓包值不同时才改请求体，其余情况原样重放（签名可能认原始字节）
-        obj.is_gambler = !!overrideGambler;
-        body = JSON.stringify(obj);
-      }
-    } catch (e) { /* body 不是 JSON 就原样重放 */ }
-  }
-  return { url: record.url, method: record.method || "POST", headers: headers, body: body };
+  // 默认用抓包时的 Cookie（签名可能绑定会话）；仅当刷新成功拿到新 Cookie 时才替换
+  if (cookieOverride) headers["Cookie"] = cookieOverride;
+  // body 一律原样重放：签名可能认原始字节，改一个字节都会挂
+  return { url: record.url, method: record.method || "POST", headers: headers, body: record.body || "" };
 }
 
-function fetchRecord(record, overrideGambler) {
+function collectSetCookie(headers) {
+  const raw = headerGet(headers, "Set-Cookie");
+  if (!raw) return "";
+  const pairs = [];
+  const re = /(?:^|,\s*)([A-Za-z0-9!#$%&'*+\-.^_`|~]+)=([^;,]*)/g;
+  const attrs = ["expires", "max-age", "path", "domain", "samesite", "secure", "httponly"];
+  let m;
+  while ((m = re.exec(raw)) !== null) {
+    if (attrs.indexOf(m[1].toLowerCase()) !== -1) continue;
+    pairs.push(m[1] + "=" + m[2].trim());
+  }
+  return pairs.join("; ");
+}
+
+function mergeCookieStr(oldStr, newPairs) {
+  const map = {};
+  const order = [];
+  const add = (s) => {
+    String(s || "").split(";").forEach((part) => {
+      const i = part.indexOf("=");
+      if (i > 0) {
+        const k = part.slice(0, i).trim();
+        if (k) { if (!(k in map)) order.push(k); map[k] = part.slice(i + 1).trim(); }
+      }
+    });
+  };
+  add(oldStr); add(newPairs);
+  return order.map((k) => k + "=" + map[k]).join("; ");
+}
+
+function fetchRecord(record, cookieOverride) {
   return new Promise((resolve) => {
-    $task.fetch(buildReplay(record, overrideGambler)).then(
-      (r) => resolve({ statusCode: r.statusCode, body: r.body || "" }),
-      () => resolve({ statusCode: 0, body: "" })
+    $task.fetch(buildReplay(record, cookieOverride)).then(
+      (r) => resolve({ statusCode: r.statusCode, body: r.body || "", headers: r.headers || {} }),
+      () => resolve({ statusCode: 0, body: "", headers: {} })
     );
   });
 }
@@ -146,10 +178,11 @@ function parseResult(body) {
   const message = d.message || data.message || "";
   const points = (d.points !== undefined) ? d.points : (data.points !== undefined ? data.points : null);
   const checked = (d.checked_in !== undefined) ? d.checked_in : (data.checked_in !== undefined ? data.checked_in : null);
-  const success = data.success === true || data.code === "200" || data.code === 200 || checked !== null;
-  const already = checked === false || /已签|已经签|重复/.test(message);
   const proofFail = /proof|session|签名|sign|stale|expired|过期/i.test(message) || /proof|session/i.test(String(data.code || data.error_code || ""));
-  return { ok: success, already: already, points: points, message: message, proofFail: proofFail, raw: data };
+  const success = data.success === true || data.code === "200" || data.code === 200 || data.code === 0 || checked === true;
+  // already 必须带成功码且无签名失败特征：签名失效也可能返回 checked_in=false，不能误判已签
+  const already = !proofFail && success && (checked === false || /已签|已经签|重复/.test(message));
+  return { ok: success && checked !== false, already: already, points: points, message: message, proofFail: proofFail, raw: data };
 }
 
 async function runTask() {
@@ -169,24 +202,58 @@ async function runTask() {
   const delayMin = randInt(1, 30);
   console.log("RE0签到：随机延迟 " + delayMin + " 分钟后签到");
   await sleep(delayMin * 60000);
+  if ($prefs.valueForKey(LAST_KEY) === today) {
+    console.log("RE0签到：延迟期间已签，跳过");
+    $done();
+    return;
+  }
 
-  // 先重放会话刷新（若抓到过），给签名会话续命
+  // 赌狗模式由抓包时决定：开关与抓包值不一致时改 body 会毁签名，要求按当前设置重抓
+  const gambler = $prefs.valueForKey(GAMBLER_KEY) === "true";
+  let capturedGambler = null;
+  try {
+    const obj = JSON.parse(record.body || "");
+    if (obj && typeof obj === "object" && "is_gambler" in obj) capturedGambler = !!obj.is_gambler;
+  } catch (e) { /* ignore */ }
+  if (capturedGambler === null && gambler) {
+    notify("RE0签到", "赌狗设置未生效", "抓包请求里没有赌狗字段：明天手动签到时选赌狗模式再签一次，脚本会重新抓包");
+    $done();
+    return;
+  }
+  if (capturedGambler !== null && capturedGambler !== gambler) {
+    notify("RE0签到", "赌狗设置已变更", "抓包是" + (capturedGambler ? "赌狗" : "保底") + "模式、开关是" + (gambler ? "赌狗" : "保底") + "：明天按当前设置手动签到一次重新抓包");
+    $done();
+    return;
+  }
+
+  // 先重放会话刷新（若抓到过），给签名会话续命；刷新下发的新 Cookie 回写后再签到
+  let cookieOverride = null;
   const refreshRecord = loadRecord(REFRESH_REQ_KEY);
   if (refreshRecord) {
     const rr = await fetchRecord(refreshRecord);
     console.log("[re0] session refresh replay HTTP " + rr.statusCode);
+    if (rr.statusCode === 401 || rr.statusCode === 403) {
+      notify("RE0签到", "重放失效", "签名会话过期了：明天手动签到时开着规则抓一次（今天已签过的话今天抓不到）");
+      $done();
+      return;
+    }
+    const newCookie = collectSetCookie(rr.headers);
+    if (newCookie) {
+      const merged = mergeCookieStr($prefs.valueForKey(COOKIE_KEY) || "", newCookie);
+      $prefs.setValueForKey(merged, COOKIE_KEY);
+      cookieOverride = merged;
+    }
   }
 
-  const gambler = $prefs.valueForKey(GAMBLER_KEY) === "true";
   const ageMin = record.capturedAt ? Math.round((Date.now() - record.capturedAt) / 60000) : -1;
   console.log("[re0] captured request age: " + ageMin + " min, body " + String(record.body || "").length + " chars");
-  let resp = await fetchRecord(record, gambler);
+  let resp = await fetchRecord(record, cookieOverride);
   let result = parseResult(resp.body);
   console.log("[re0] checkin replay HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
 
-  if (!result.ok && !result.already && !result.proofFail && resp.statusCode !== 401 && resp.statusCode !== 403) {
+  if (!result.ok && !result.already && !result.proofFail && (resp.statusCode === 0 || resp.statusCode === 429 || resp.statusCode >= 500)) {
     await sleep(randInt(30, 90) * 1000);
-    resp = await fetchRecord(record, gambler);
+    resp = await fetchRecord(record, cookieOverride);
     result = parseResult(resp.body);
     console.log("[re0] checkin retry HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
   }
@@ -203,7 +270,9 @@ async function runTask() {
   }
 
   if (result.proofFail || resp.statusCode === 401 || resp.statusCode === 403) {
-    notify("RE0签到", "重放失效", "签名会话过期了，手动签到一次重新抓包即可");
+    notify("RE0签到", "重放失效", "签名会话过期了：明天手动签到时开着规则抓一次（今天已签过的话今天抓不到）");
+  } else if (resp.statusCode === 0) {
+    notify("RE0签到", "失败", "网络异常，20:05 将自动重试");
   } else {
     notify("RE0签到", "失败", result.message || ("签到请求异常（HTTP " + resp.statusCode + "）"));
   }
