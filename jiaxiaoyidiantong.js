@@ -41,6 +41,8 @@
     if ("overdueSecond" in o) o.overdueSecond = like(o.overdueSecond, 0);
     if ("deviceOverflow" in o) o.deviceOverflow = like(o.deviceOverflow, 0);
     if ("level" in o && !o.level) o.level = 1;
+    // ordinary=0 是体验会员标记，正式会员置 1（2026-12-11 真机：徽章已亮但卡片显示体验会员待升级）
+    if ("ordinary" in o) o.ordinary = like(o.ordinary, 1);
     // 次数型权益：剩余次数补满
     var total = Number(o.numTotal) || Number(o.totalNum) || 0;
     if ("residueNum" in o && total > 0) o.residueNum = like(o.residueNum, total);
