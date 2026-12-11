@@ -75,35 +75,36 @@
     Object.keys(o).forEach(function (k) { walk(o[k]); });
   }
 
-  // 服务端未返回的权益键补齐完整对象，客户端按 result.<权益>.status 判断时也能放行
+  // 服务端未返回的权益键补齐：克隆服务端已有权益对象的完整形状再改字段，
+  // 避免手写形状与客户端模型对不上导致解析失败（真机出现过"网络不给力"）
   var KNOWN_RIGHTS = [
     "VIP", "SVIP", "SVIP_LIVECAMP",
     "RELIABLE_VIP_KM1", "RELIABLE_VIP_KM4",
     "SPEED_VIP_KM1", "SPEED_VIP_KM2", "SPEED_VIP_KM3", "SPEED_VIP_KM4",
-    "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1",
+    "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1", "REAL_SIMULATE_KM1",
     "U3D_KM2", "U3D_KM3", "U3D_ALL_KM2"
   ];
   function fillMissingRights(result) {
+    var template = null;
+    Object.keys(result).forEach(function (k) {
+      if (!template && result[k] && typeof result[k] === "object" && typeof result[k].rightsType === "string") template = result[k];
+    });
+    if (!template) return;
     KNOWN_RIGHTS.forEach(function (name) {
       if (!result[name] || typeof result[name] !== "object") {
-        result[name] = {
-          status: 2,
-          beginTime: BEGIN_DATE,
-          endTime: END_DATE,
-          userBindDeviceList: [],
-          level: 1,
-          ordinary: 1,
-          overdueSecond: 0,
-          deviceOverflow: 0,
-          resourceId: "",
-          rightsType: name,
-          residualSecond: Number(residual()),
-          numTotal: 0,
-          residueNum: 0,
-          totalNum: 0,
-          experienceStrategyList: [],
-          description: null
-        };
+        var o = JSON.parse(JSON.stringify(template));
+        o.rightsType = name;
+        o.status = like(o.status, 2);
+        if ("endTime" in o) o.endTime = END_DATE;
+        if ("beginTime" in o) o.beginTime = BEGIN_DATE;
+        if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, Number(residual()));
+        if ("overdueSecond" in o) o.overdueSecond = like(o.overdueSecond, 0);
+        if ("deviceOverflow" in o) o.deviceOverflow = like(o.deviceOverflow, 0);
+        if ("level" in o) o.level = 1;
+        if ("ordinary" in o) o.ordinary = like(o.ordinary, 1);
+        if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+        else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
+        result[name] = o;
       }
     });
   }
