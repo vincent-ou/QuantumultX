@@ -468,9 +468,11 @@ async function runTask() {
   const thresholdRaw = parseInt($prefs.valueForKey(EXCHANGE_THRESHOLD_KEY) || "", 10);
   const exchangeThreshold = isFinite(thresholdRaw) && thresholdRaw > 0 ? thresholdRaw : 500;
 
-  const delayMin = randInt(1, 30);
-  console.log("GLaDOS签到：共 " + accounts.length + " 个账号，随机延迟 " + delayMin + " 分钟后开始");
-  await sleep(delayMin * 60000);
+  if ($prefs.valueForKey("glados_delay") !== "false") {
+    const delayMin = randInt(1, 30);
+    console.log("GLaDOS签到：共 " + accounts.length + " 个账号，随机延迟 " + delayMin + " 分钟后开始");
+    await sleep(delayMin * 60000);
+  }
 
   const results = [];
   const seenKeys = new Set();
