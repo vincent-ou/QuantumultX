@@ -80,7 +80,20 @@ async function postRetry(url, headers, body) {
 }
 
 // ---------- 抓包：存 refresh_token ----------
+const SIG_HEADERS = ["x-timestamp", "X-Canary", "x-sgext", "x-signature", "x-sign", "x-mini-wua", "x-umt", "x-signature-v2", "x-nonce", "x-device-id"];
 function handleCapture() {
+  // 活动请求：存 App 的签名头套件，领取接口认它（缺了回 403 请升级客户端）
+  if (($request.url || "").indexOf("/activity/") !== -1) {
+    const headers = $request.headers || {};
+    const suite = {};
+    SIG_HEADERS.forEach((k) => { if (headers[k]) suite[k] = headers[k]; });
+    if (suite["x-signature"] || suite["x-mini-wua"]) {
+      $prefs.setValueForKey(JSON.stringify(suite), "aliyunpan_sig_headers");
+      console.log("[aliyunpan-capture] sig headers saved (" + Object.keys(suite).length + ")");
+    }
+    $done({});
+    return;
+  }
   // 顺带保存真机 UA，签到请求用它回放
   const ua = ($request.headers && ($request.headers["User-Agent"] || $request.headers["user-agent"])) || "";
   if (ua && ua.indexOf("AliApp") >= 0 && $prefs.valueForKey("aliyunpan_ua") !== ua) {
@@ -147,8 +160,13 @@ function authHeaders(token) {
   return h;
 }
 
+function sigHeaders() {
+  try { return JSON.parse($prefs.valueForKey("aliyunpan_sig_headers") || "{}"); } catch (e) { return {}; }
+}
+
 async function claimReward(token, url, signInCount, label) {
-  const resp = await post(url, authHeaders(token), { signInDay: String(signInCount) });
+  const h = Object.assign({}, sigHeaders(), authHeaders(token));
+  const resp = await post(url, h, { signInDay: String(signInCount) });
   const d = resp.data || {};
   const result = d.result;
   const msg = d.message || d.display_message || "";
