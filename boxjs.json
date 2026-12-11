@@ -207,6 +207,31 @@
           "placeholder": "true"
         }
       ]
+    },
+    {
+      "id": "ShenMeZhiDeMai",
+      "name": "什么值得买签到",
+      "author": "Muse",
+      "repo": "https://github.com/vincent-ou/QuantumultX",
+      "keys": [
+        "smzdm_delay"
+      ],
+      "settings": [
+        {
+          "id": "smzdm_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+        }
+      ],
+      "descs_html": [
+        "多账号版：打开什么值得买 App 任意页面自动抓 Cookie，按 smzdm_id 识别账号，不用在这里填。"
+      ],
+      "icons": [
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
+      ]
     }
   ],
   "author": "Muse",
