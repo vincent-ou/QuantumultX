@@ -34,6 +34,12 @@
   function like(orig, num) { return typeof orig === "number" ? num : String(num); }
 
   function patchRights(o) {
+    // *_EXP 是体验权益：激活它会让会员卡显示「体验会员待升级」，保持未开通，只激活正式权益
+    if (typeof o.rightsType === "string" && /_EXP$/.test(o.rightsType)) {
+      o.status = like(o.status, 5);
+      if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, 0);
+      return;
+    }
     o.status = like(o.status, 2);
     if ("endTime" in o) o.endTime = String(o.endTime).indexOf("到期") >= 0 ? END_DATE + "到期" : END_DATE;
     if ("beginTime" in o && !o.beginTime) o.beginTime = BEGIN_DATE;
@@ -57,7 +63,7 @@
 
   // 服务端未返回的权益键补齐完整对象，客户端按 result.<权益>.status 判断时也能放行
   var KNOWN_RIGHTS = [
-    "VIP", "SVIP", "SVIP_LIVECAMP", "SVIP_EXP", "VIP_KM1_EXP", "VIP_KM4_EXP",
+    "VIP", "SVIP", "SVIP_LIVECAMP",
     "RELIABLE_VIP_KM1", "RELIABLE_VIP_KM4",
     "SPEED_VIP_KM1", "SPEED_VIP_KM2", "SPEED_VIP_KM3", "SPEED_VIP_KM4",
     "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1",
