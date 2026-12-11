@@ -316,7 +316,7 @@ function currentSteps(target, mode) {
     $done(); return;
   }
   const mode = pref("xiaomiyundong_mode") || "increment";
-  const delayOn = pref("xiaomiyundong_delay") !== "false";
+  const delayOn = String(pref("xiaomiyundong_delay")) !== "false";
   if (delayOn) {
     const d = randInt(60, 1800);
     console.log("[xiaomiyundong] 随机延迟 " + Math.round(d / 60) + " 分钟");
