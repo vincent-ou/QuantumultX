@@ -34,12 +34,14 @@
   function like(orig, num) { return typeof orig === "number" ? num : String(num); }
 
   function patchRights(o) {
-    // *_EXP 是体验权益：激活它会让会员卡显示「体验会员待升级」，保持未开通，只激活正式权益
+    // *_EXP 是体验权益：整键删除，App 可能按 EXP 键存在判定「体验会员」
     if (typeof o.rightsType === "string" && /_EXP$/.test(o.rightsType)) {
-      o.status = like(o.status, 5);
-      if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, 0);
+      o.__dropExp = true;
       return;
     }
+    // 清空体验策略，免得卡片按它显示体验会员
+    if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+    else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
     o.status = like(o.status, 2);
     if ("endTime" in o) o.endTime = String(o.endTime).indexOf("到期") >= 0 ? END_DATE + "到期" : END_DATE;
     if ("beginTime" in o && !o.beginTime) o.beginTime = BEGIN_DATE;
@@ -54,6 +56,15 @@
     if ("residueNum" in o && total > 0) o.residueNum = like(o.residueNum, total);
   }
 
+  function dropExp(o) {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(dropExp); return; }
+    Object.keys(o).forEach((k) => {
+      const v = o[k];
+      if (v && typeof v === "object" && v.__dropExp) delete o[k];
+      else dropExp(v);
+    });
+  }
   function walk(o) {
     if (!o || typeof o !== "object") return;
     if (isRights(o)) patchRights(o);
@@ -113,7 +124,7 @@
   if (!result || typeof result !== "object") { $done({}); return; }
 
   if (path.indexOf("/store/batchCheckRights") >= 0 || path.indexOf("/store/h5/batchCheckRights") >= 0) {
-    walk(result);
+    walk(result); dropExp(result);
     fillMissingRights(result);
     obj.code = 0;
     if (!obj.msg) obj.msg = "ok";
@@ -125,15 +136,15 @@
         if (r && typeof r === "object") r.enable = "1";
       });
     }
-    walk(result);
+    walk(result); dropExp(result);
   } else if (path.indexOf("/store/checkRightsOnFunction") >= 0) {
     // 按功能查验：答题技巧 / 顽固错题 / 训练考场类放行
     if (/placeType=(TRAIN_EXAM|OverRepeatWrong|EXAM_SKILL)/i.test(url) && "replyResult" in result) {
       result.replyResult = true;
     }
-    walk(result);
+    walk(result); dropExp(result);
   } else if (path.indexOf("/store/checkRights") >= 0 || path.indexOf("/store/h5/checkRights") >= 0) {
-    walk(result);
+    walk(result); dropExp(result);
     obj.code = 0;
     if (!obj.msg) obj.msg = "ok";
   } else if (path.indexOf("/sns/exam/getQuestionInfo") >= 0) {
@@ -175,7 +186,7 @@
   } else if (path.indexOf("getUserRightsLabelSummary") >= 0) {
     result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
   } else {
-    walk(result); // getPageInitInfo 等：遍历改写所有权益对象
+    walk(result); dropExp(result); // getPageInitInfo 等：遍历改写所有权益对象
   }
 
   $done({ body: JSON.stringify(obj) });
