@@ -329,6 +329,8 @@ async function tryExchange(account, exchangeThreshold, pointsNum) {
   if (pointsNum >= 100) plans.push("plan100");
   if (plans.length === 0) return { text: "积分不足", pointsNum: pointsNum, settled: true };
   for (let p = 0; p < plans.length; p++) {
+    // 兑换是花积分的动作，真人会停顿确认，提交前留间隔
+    await sleep(randInt(1000, 3000));
     const ex = await api(account, "/api/user/exchange", "POST", { planType: plans[p] });
     const exSetCookie = headerGet(ex.headers, "Set-Cookie");
     if (exSetCookie) account.cookie = mergeSetCookie(account.cookie, exSetCookie);
@@ -336,6 +338,7 @@ async function tryExchange(account, exchangeThreshold, pointsNum) {
       return { text: "兑换结果未知（无响应），明天再试", pointsNum: pointsNum, settled: false };
     }
     if (ex.data.code === 0) {
+      await sleep(randInt(1000, 3000));
       const fresh = await fetchPointsFor(account);
       return {
         text: "兑换成功(" + plans[p] + ")",
@@ -439,6 +442,7 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
     }
   }
 
+  await sleep(randInt(1000, 3000));
   const statusAfter = await apiWithRetry(account, "/api/user/status", "GET");
   let leftDays = "N/A";
   const sd = statusAfter.data && statusAfter.data.data;
