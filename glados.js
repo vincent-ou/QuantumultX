@@ -138,9 +138,12 @@ function findCheckinRecord(data) {
     : [];
   const checkinRecords = records.filter((r) => r.business === "system:checkin");
   if (checkinRecords.length > 0) {
-    return checkinRecords.find((r) => r.detail === todayStr()) || checkinRecords[0];
+    // 只认今日记录：昨日记录不能把今日的失败洗成成功
+    return checkinRecords.find((r) => r.detail === todayStr());
   }
-  return records.some((r) => r.business) ? undefined : records[0];
+  if (records.some((r) => r.business)) return undefined;
+  const first = records[0];
+  return first && (!first.detail || first.detail === todayStr()) ? first : undefined;
 }
 
 // 把响应 Set-Cookie 合并进已有 Cookie（只更新同名键）
@@ -181,6 +184,8 @@ function loadAccounts() {
       if (Array.isArray(parsed)) accounts = parsed.filter((a) => a && a.domain && a.cookie);
     }
   } catch (e) { accounts = []; }
+  // 存量账号域名归一化到根域名，避免镜像重复建档
+  accounts.forEach((a) => { a.domain = rootDomain(a.domain); });
   if (accounts.length > 0) return accounts;
   // 首次运行：导入旧版存储
   try {
@@ -223,9 +228,10 @@ function saveAccounts(accounts) {
 }
 
 function upsertAccount(accounts, incoming) {
+  incoming.domain = rootDomain(incoming.domain);
   let idx = -1;
   if (incoming.email) {
-    idx = accounts.findIndex((a) => a.domain === incoming.domain && a.email === incoming.email);
+    idx = accounts.findIndex((a) => rootDomain(a.domain) === incoming.domain && a.email === incoming.email);
   }
   if (idx === -1) {
     idx = accounts.findIndex((a) => a.cookie === incoming.cookie);
@@ -233,7 +239,7 @@ function upsertAccount(accounts, incoming) {
   // 旧版导入的账号没有邮箱：同域名只有一个无邮箱账号时认领它，避免同一账号重复建档
   if (idx === -1 && incoming.email) {
     const emptyIdxs = accounts
-      .map((a, i) => (a.domain === incoming.domain && !a.email ? i : -1))
+      .map((a, i) => (rootDomain(a.domain) === incoming.domain && !a.email ? i : -1))
       .filter((i) => i !== -1);
     if (emptyIdxs.length === 1) idx = emptyIdxs[0];
   }
@@ -244,12 +250,14 @@ function upsertAccount(accounts, incoming) {
   const old = accounts[idx];
   accounts[idx] = {
     domain: incoming.domain,
-    cookie: incoming.cookie || old.cookie,
+    // 新 Cookie 校验不过（残缺）时保留旧的好 Cookie，只更新请求头
+    cookie: validateCookie(incoming.cookie).valid ? incoming.cookie : (old.cookie || incoming.cookie),
     ua: incoming.ua || old.ua,
     auth: incoming.auth || old.auth,
     signHeaders: incoming.signHeaders || old.signHeaders,
     email: incoming.email || old.email,
-    lastSignDate: old.lastSignDate || ""
+    lastSignDate: old.lastSignDate || "",
+    lastExchangeDate: old.lastExchangeDate || ""
   };
   return { isNew: false, index: idx };
 }
@@ -303,10 +311,60 @@ async function apiWithRetry(account, path, method, body, useSignHeaders) {
   return resp;
 }
 
+async function fetchPointsFor(account) {
+  const resp = await apiWithRetry(account, "/api/user/points", "GET");
+  if (resp.data) {
+    const p = resp.data.points !== undefined ? resp.data.points : (resp.data.data && resp.data.data.points);
+    if (p !== undefined && p !== null && isFinite(parseFloat(p))) return parseFloat(p);
+  }
+  return null;
+}
+
+// 积分兑换：门槛先行，优先 plan500；仅当 plan500 收到明确拒绝时才退 plan100，
+// 无响应视为结果未知直接停，避免 plan500 已成功又花 plan100 双花
+async function tryExchange(account, exchangeThreshold, pointsNum) {
+  if (pointsNum < exchangeThreshold) return { text: "积分不足", pointsNum: pointsNum, settled: true };
+  const plans = [];
+  if (pointsNum >= 500) plans.push("plan500");
+  if (pointsNum >= 100) plans.push("plan100");
+  if (plans.length === 0) return { text: "积分不足", pointsNum: pointsNum, settled: true };
+  for (let p = 0; p < plans.length; p++) {
+    const ex = await api(account, "/api/user/exchange", "POST", { planType: plans[p] });
+    const exSetCookie = headerGet(ex.headers, "Set-Cookie");
+    if (exSetCookie) account.cookie = mergeSetCookie(account.cookie, exSetCookie);
+    if (!ex.data) {
+      return { text: "兑换结果未知（无响应），明天再试", pointsNum: pointsNum, settled: false };
+    }
+    if (ex.data.code === 0) {
+      const fresh = await fetchPointsFor(account);
+      return {
+        text: "兑换成功(" + plans[p] + ")",
+        pointsNum: fresh !== null ? fresh : Math.max(0, pointsNum - (plans[p] === "plan500" ? 500 : 100)),
+        settled: true
+      };
+    }
+    // 明确拒绝：继续试下一个 plan（若有）
+    if (p === plans.length - 1) {
+      return { text: "兑换失败: " + (ex.data.message || "被拒"), pointsNum: pointsNum, settled: false };
+    }
+  }
+  return { text: "兑换失败", pointsNum: pointsNum, settled: false };
+}
+
 async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenKeys) {
   const today = todayStr();
   const label = account.email ? maskEmail(account.email) : account.domain;
   if (account.lastSignDate === today) {
+    // 已签但兑换未完成（上午兑换失败/积分接口失败）：20:05 补走兑换通道
+    if (exchangeEnabled && account.lastExchangeDate !== today) {
+      const validation = validateCookie(account.cookie);
+      if (!validation.valid) return { code: -1, label: label, text: "Cookie 无效：" + validation.message };
+      const pointsNum = await fetchPointsFor(account);
+      if (pointsNum === null) return { code: 1, label: label, text: "今日已签（本地记录）| 积分接口失败，兑换明天再试" };
+      const ex = await tryExchange(account, exchangeThreshold, pointsNum);
+      if (ex.settled) account.lastExchangeDate = today;
+      return { code: 1, label: label, text: "今日已签（本地记录）| 总积分 " + fmtPoints(ex.pointsNum) + " | " + ex.text };
+    }
     return { code: 1, label: label, text: "今日已签（本地记录）" };
   }
   const validation = validateCookie(account.cookie);
@@ -315,12 +373,15 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
   }
 
   const statusBefore = await apiWithRetry(account, "/api/user/status", "GET");
+  if (statusBefore.statusCode === 401 || (statusBefore.data && statusBefore.data.code !== undefined && statusBefore.data.code !== 0 && !statusBefore.data.data)) {
+    return { code: -1, label: label, text: "鉴权失败：Cookie 已失效，重新登录抓取" };
+  }
   if (statusBefore.data && statusBefore.data.data && statusBefore.data.data.email) {
     account.email = statusBefore.data.data.email;
   }
   // 状态接口补出邮箱后若与已签账号重复（旧数据重复建档），跳过签到并标记合并删除
   if (seenKeys && account.email) {
-    const key = account.domain + "|" + account.email;
+    const key = rootDomain(account.domain) + "|" + account.email;
     if (seenKeys.has(key)) {
       return { code: 1, label: maskEmail(account.email), text: "重复账号，已合并删除", dup: true };
     }
@@ -357,51 +418,24 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
     ? fmtPoints(record.change)
     : (checkin.data.points !== undefined ? fmtPoints(checkin.data.points) : parseEarnedPoints(message));
 
-  async function fetchPoints() {
-    const resp = await apiWithRetry(account, "/api/user/points", "GET");
-    if (resp.data) {
-      const p = resp.data.points !== undefined ? resp.data.points : (resp.data.data && resp.data.data.points);
-      if (p !== undefined && p !== null && isFinite(parseFloat(p))) return parseFloat(p);
-    }
-    return null;
-  }
-
   await sleep(randInt(1000, 4000));
   // 实时积分优先；积分接口失败时回退签到记录里的余额快照，别误报 0 分
-  let pointsNum = await fetchPoints();
+  let pointsNum = await fetchPointsFor(account);
+  const pointsFetched = pointsNum !== null;
   if (pointsNum === null) {
     pointsNum = record && record.balance !== undefined && isFinite(parseFloat(record.balance)) ? parseFloat(record.balance) : 0;
   }
 
   let exchangeText = "跳过";
   // 今日已手动签过（code=1）的账号同样兑换：抓请求头那次手动签到不该把兑换挡掉
-  // 门槛先行：积分未达门槛不兑换、继续攒分。达门槛后优先 plan500（500 分兑 100 天，费率 5 分/天），
-  // 被拒才退 plan100（100 分兑 10 天，10 分/天）；门槛设在 100 以下时才直接用 plan100
   if ((code === 0 || code === 1) && exchangeEnabled) {
-    if (pointsNum < exchangeThreshold) {
-      exchangeText = "积分不足";
+    if (!pointsFetched) {
+      exchangeText = "积分接口失败，兑换明天再试";
     } else {
-      const plans = [];
-      if (pointsNum >= 500) plans.push("plan500");
-      if (pointsNum >= 100) plans.push("plan100");
-      if (plans.length === 0) {
-        exchangeText = "积分不足";
-      } else {
-        exchangeText = "兑换失败";
-        for (let p = 0; p < plans.length; p++) {
-          // 兑换只发一次：响应丢失时重试可能重复兑换，宁可报失败等明天
-          const ex = await api(account, "/api/user/exchange", "POST", { planType: plans[p] });
-          const exSetCookie = headerGet(ex.headers, "Set-Cookie");
-          if (exSetCookie) account.cookie = mergeSetCookie(account.cookie, exSetCookie);
-          if (ex.data && ex.data.code === 0) {
-            exchangeText = "兑换成功(" + plans[p] + ")";
-            const fresh = await fetchPoints();
-            pointsNum = fresh !== null ? fresh : Math.max(0, pointsNum - (plans[p] === "plan500" ? 500 : 100));
-            break;
-          }
-          exchangeText = "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
-        }
-      }
+      const ex = await tryExchange(account, exchangeThreshold, pointsNum);
+      exchangeText = ex.text;
+      pointsNum = ex.pointsNum;
+      if (ex.settled) account.lastExchangeDate = today;
     }
   }
 
@@ -443,7 +477,12 @@ async function runTask() {
   const dupIndexes = new Set();
   for (let i = 0; i < accounts.length; i++) {
     if (i > 0) await sleep(randInt(20, 60) * 1000);
-    const result = await signOneAccount(accounts[i], exchangeEnabled, exchangeThreshold, seenKeys);
+    let result;
+    try {
+      result = await signOneAccount(accounts[i], exchangeEnabled, exchangeThreshold, seenKeys);
+    } catch (e) {
+      result = { code: -9, label: accounts[i].email ? maskEmail(accounts[i].email) : accounts[i].domain, text: "脚本异常：" + (e && e.message ? e.message : e) };
+    }
     if (result.dup) dupIndexes.add(i);
     results.push(result);
     saveAccounts(accounts.filter((a, idx) => !dupIndexes.has(idx)));
