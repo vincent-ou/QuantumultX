@@ -34,9 +34,12 @@
   function like(orig, num) { return typeof orig === "number" ? num : String(num); }
 
   function patchRights(o) {
-    // *_EXP 是体验权益：整键删除，App 可能按 EXP 键存在判定「体验会员」
+    // *_EXP 是体验权益：保持未开通（整键删除会让 App 解析失败，已真机验证）
     if (typeof o.rightsType === "string" && /_EXP$/.test(o.rightsType)) {
-      o.__dropExp = true;
+      o.status = like(o.status, 5);
+      if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, 0);
+      if (Array.isArray(o.experienceStrategyList)) o.experienceStrategyList = [];
+      else if (o.experienceStrategyList && typeof o.experienceStrategyList === "object") o.experienceStrategyList = {};
       return;
     }
     // 清空体验策略，免得卡片按它显示体验会员
