@@ -168,9 +168,11 @@ async function runTask() {
     return;
   }
 
-  const delayMin = randInt(1, 30);
-  console.log("阿里云盘签到：随机延迟 " + delayMin + " 分钟后执行");
-  await sleep(delayMin * 60000);
+  if ($prefs.valueForKey("aliyunpan_delay") !== "false") {
+    const delayMin = randInt(1, 30);
+    console.log("阿里云盘签到：随机延迟 " + delayMin + " 分钟后执行");
+    await sleep(delayMin * 60000);
+  }
   if ($prefs.valueForKey(LAST_KEY) === today) {
     console.log("阿里云盘签到：延迟期间已跑，跳过");
     $done();
