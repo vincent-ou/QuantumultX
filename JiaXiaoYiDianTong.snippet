@@ -1,5 +1,8 @@
 # 驾校一点通 — 规则（配合 jiaxiaoyidiantong.js 使用）
-^https://vipapi\.jxedt\.com/.*(batchCheckRights|checkRights|popRealExamProcess|getUserRightsLabelSummary|getPageInitInfo) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+^https://vipapi\.(ksedt|jxedt)\.com/(store/(h5/)?(batchCheckRights|checkRights|checkRightsOnFunction)|rights/checkRights|store/vip/check|.*(popRealExamProcess|getUserRightsLabelSummary|getPageInitInfo)) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+^https://kaoshiapi\.ksedt\.com/(sns/exam/getQuestionInfo|u3d/v2/conf|exam/place/video/list|realPlace/getResourceBycityId) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+^https://op\.ksedt\.com/jxedtLive/h5/topicDetail url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
+^https://richmanrules\.ksedt\.com/intellectWaterfall(Bidding)?/find url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong.js
 
 [mitm]
-hostname = vipapi.jxedt.com
+hostname = vipapi.ksedt.com, vipapi.jxedt.com, kaoshiapi.ksedt.com, op.ksedt.com, richmanrules.ksedt.com
