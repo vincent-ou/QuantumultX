@@ -1,9 +1,10 @@
 # RE0 — 规则（配合 re0.js 使用）
-# 说明：抓包重放版。首次开着本规则手动签到一次，脚本存下签到请求后每天自动重放；分流添加 ProxyFilter.list（策略选 proxy）
+# 说明：抓包重放版。先打开账号页确认脚本记录有存活日志，再手动签到一次，脚本存下签到请求后每天自动重放；分流添加 ProxyFilter.list（策略选 proxy）
 
-^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
-^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
-^https://re0\.me/api/customer/user/current url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\\.me/manager/account url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\\.me/api/customer/user/current url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 
 [mitm]
 hostname = re0.me
