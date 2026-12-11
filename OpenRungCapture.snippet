@@ -1,5 +1,6 @@
 # OpenRung — 抓包辅助（MITM 解密 broker 请求，看接口路径与返回；规则为占位，不拦截真实请求）
-[rewrite_local]
+
 ^https://broker\.openrung\.org/__capture_probe__ url reject
+
 [mitm]
 hostname = broker.openrung.org, d2r7mdpyevvs1m.cloudfront.net
