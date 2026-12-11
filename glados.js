@@ -7,7 +7,7 @@ GLaDOS — 自动签到 + 积分兑换（多账号版）
 说明：
 - 抓取：手动签到一次保存签到请求头（优先回放），或打开 /console/account 保存 Cookie + UA + Authorization；按「域名+邮箱」自动识别账号，重复抓取只更新不新增
 - 兼容旧版存储：自动导入 GLaDOS_Cookies:<域名>、GLaDOS_Domains 及旧单账号键里的 Cookie
-- 定时任务：逐个账号查状态 → 签到 → 查积分；积分兑换可选（BoxJS 开关，默认关），开启后满门槛（默认 500）自动兑换 plan500
+- 定时任务：逐个账号查状态 → 签到 → 查积分；积分兑换可选（BoxJS 开关，默认关），开启后满门槛（默认 500）自动兑换 plan500（今日已手动签过的账号也会兑换，兑换后重新查积分）
 - 防封：触发后随机延迟 1~30 分钟、账号间随机停顿 20~60 秒、每账号每天只签一次、失败按类型重试（网络/429/5xx 重试，鉴权失败不重试）
 - 响应 Set-Cookie 自动合并回账号 Cookie，延长登录态
 - 分流：添加 ProxyFilter.list（策略选 proxy）
@@ -112,6 +112,16 @@ function parseEarnedPoints(message) {
   return m ? String(parseInt(m[1], 10)) : "0";
 }
 
+function fmtPoints(value) {
+  const n = parseFloat(value);
+  if (!isFinite(n)) return "0";
+  return String(Math.round(n * 100) / 100);
+}
+
+function parseSwitch(raw) {
+  return raw === true || raw === 1 || ["true", "1", "on", "yes"].indexOf(String(raw || "").trim().toLowerCase()) !== -1;
+}
+
 // 从签到响应 list 里找今日签到记录（evil 版解析法：business=system:checkin，change=今日所得）
 function findCheckinRecord(data) {
   const records = Array.isArray(data && data.list)
@@ -211,6 +221,13 @@ function upsertAccount(accounts, incoming) {
   if (idx === -1) {
     idx = accounts.findIndex((a) => a.cookie === incoming.cookie);
   }
+  // 旧版导入的账号没有邮箱：同域名只有一个无邮箱账号时认领它，避免同一账号重复建档
+  if (idx === -1 && incoming.email) {
+    const emptyIdxs = accounts
+      .map((a, i) => (a.domain === incoming.domain && !a.email ? i : -1))
+      .filter((i) => i !== -1);
+    if (emptyIdxs.length === 1) idx = emptyIdxs[0];
+  }
   if (idx === -1) {
     accounts.push(incoming);
     return { isNew: true, index: accounts.length - 1 };
@@ -277,7 +294,7 @@ async function apiWithRetry(account, path, method, body, useSignHeaders) {
   return resp;
 }
 
-async function signOneAccount(account, exchangeEnabled, exchangeThreshold) {
+async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenKeys) {
   const today = todayStr();
   const label = account.email ? maskEmail(account.email) : account.domain;
   if (account.lastSignDate === today) {
@@ -292,6 +309,14 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold) {
   if (statusBefore.data && statusBefore.data.data && statusBefore.data.data.email) {
     account.email = statusBefore.data.data.email;
   }
+  // 状态接口补出邮箱后若与已签账号重复（旧数据重复建档），跳过签到并标记合并删除
+  if (seenKeys && account.email) {
+    const key = account.domain + "|" + account.email;
+    if (seenKeys.has(key)) {
+      return { code: 1, label: maskEmail(account.email), text: "重复账号，已合并删除", dup: true };
+    }
+    seenKeys.add(key);
+  }
   await sleep(randInt(1500, 5000));
 
   const checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, true);
@@ -303,22 +328,32 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold) {
   let code = classifyCheckin(checkin.data.code !== undefined ? checkin.data.code : -2, message);
   if (record && record.change !== undefined && code !== 1) code = 0;
   const earned = record && record.change !== undefined
-    ? String(parseInt(parseFloat(record.change), 10))
-    : (checkin.data.points !== undefined ? String(checkin.data.points) : parseEarnedPoints(message));
+    ? fmtPoints(record.change)
+    : (checkin.data.points !== undefined ? fmtPoints(checkin.data.points) : parseEarnedPoints(message));
 
-  await sleep(randInt(1000, 4000));
-  const pointsResp = await apiWithRetry(account, "/api/user/points", "GET");
-  let pointsNum = 0;
-  if (pointsResp.data) {
-    const p = pointsResp.data.points !== undefined ? pointsResp.data.points : (pointsResp.data.data && pointsResp.data.data.points);
-    if (p !== undefined && p !== null) pointsNum = parseInt(parseFloat(p), 10);
+  async function fetchPoints() {
+    const resp = await apiWithRetry(account, "/api/user/points", "GET");
+    if (resp.data) {
+      const p = resp.data.points !== undefined ? resp.data.points : (resp.data.data && resp.data.data.points);
+      if (p !== undefined && p !== null && isFinite(parseFloat(p))) return parseFloat(p);
+    }
+    return 0;
   }
 
+  await sleep(randInt(1000, 4000));
+  let pointsNum = await fetchPoints();
+
   let exchangeText = "跳过";
-  if (code === 0 && exchangeEnabled) {
+  // 今日已手动签过（code=1）的账号同样兑换：抓请求头那次手动签到不该把兑换挡掉
+  if ((code === 0 || code === 1) && exchangeEnabled) {
     if (pointsNum >= exchangeThreshold) {
       const ex = await apiWithRetry(account, "/api/user/exchange", "POST", { planType: EXCHANGE_PLAN });
-      exchangeText = ex.data && ex.data.code === 0 ? "兑换成功(" + EXCHANGE_PLAN + ")" : "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
+      if (ex.data && ex.data.code === 0) {
+        exchangeText = "兑换成功(" + EXCHANGE_PLAN + ")";
+        pointsNum = await fetchPoints();
+      } else {
+        exchangeText = "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
+      }
     } else {
       exchangeText = "积分不足";
     }
@@ -333,11 +368,11 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold) {
 
   if (code === 0) {
     account.lastSignDate = today;
-    return { code: 0, label: label, text: "+" + earned + " 积分 | 剩余 " + leftDays + " | 总积分 " + pointsNum + " | " + exchangeText };
+    return { code: 0, label: label, text: "+" + earned + " 积分 | 剩余 " + leftDays + " | 总积分 " + fmtPoints(pointsNum) + " | " + exchangeText };
   }
   if (code === 1) {
     account.lastSignDate = today;
-    return { code: 1, label: label, text: "今日已签到 | 剩余 " + leftDays + " | 总积分 " + pointsNum };
+    return { code: 1, label: label, text: "今日已签到 | 剩余 " + leftDays + " | 总积分 " + fmtPoints(pointsNum) + (exchangeEnabled ? " | " + exchangeText : "") };
   }
   return { code: code, label: label, text: classifyFailure(message) + (message ? "：" + message : "") };
 }
@@ -349,7 +384,7 @@ async function runTask() {
     $done();
     return;
   }
-  const exchangeEnabled = $prefs.valueForKey(EXCHANGE_SWITCH_KEY) === "true";
+  const exchangeEnabled = parseSwitch($prefs.valueForKey(EXCHANGE_SWITCH_KEY));
   const thresholdRaw = parseInt($prefs.valueForKey(EXCHANGE_THRESHOLD_KEY) || "", 10);
   const exchangeThreshold = isFinite(thresholdRaw) && thresholdRaw > 0 ? thresholdRaw : 500;
 
@@ -358,11 +393,17 @@ async function runTask() {
   await sleep(delayMin * 60000);
 
   const results = [];
+  const seenKeys = new Set();
+  const dupIndexes = new Set();
   for (let i = 0; i < accounts.length; i++) {
     if (i > 0) await sleep(randInt(20, 60) * 1000);
-    const result = await signOneAccount(accounts[i], exchangeEnabled, exchangeThreshold);
+    const result = await signOneAccount(accounts[i], exchangeEnabled, exchangeThreshold, seenKeys);
+    if (result.dup) dupIndexes.add(i);
     results.push(result);
-    saveAccounts(accounts);
+    saveAccounts(accounts.filter((a, idx) => !dupIndexes.has(idx)));
+  }
+  if (dupIndexes.size > 0) {
+    saveAccounts(accounts.filter((a, idx) => !dupIndexes.has(idx)));
   }
 
   const ok = results.filter((r) => r.code === 0).length;
@@ -398,9 +439,12 @@ async function runRewrite() {
     lastSignDate: ""
   };
 
-  // 用状态接口识别账号邮箱，按「域名+邮箱」去重
-  const status = await api(incoming, "/api/user/status", "GET");
-  if (status.data && status.data.data && status.data.data.email) {
+  // 用状态接口识别账号邮箱，按「域名+邮箱」去重；最多等 4 秒，别把原请求拖住
+  const status = await Promise.race([
+    api(incoming, "/api/user/status", "GET"),
+    sleep(4000).then(() => null)
+  ]);
+  if (status && status.data && status.data.data && status.data.data.email) {
     incoming.email = status.data.data.email;
   }
 
