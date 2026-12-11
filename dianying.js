@@ -400,7 +400,7 @@ async function signedWithRetry(ctx, method, path, bodyObj, currentPath) {
   if ((code === "browser_proof_required" || code === "browser_proof_invalid")) {
     log("proof 失效（" + code + "），刷新后重试一次");
     ctx.session = null;
-    await sleep(300);
+    await sleep(1000 + Math.floor(Math.random() * 2000));
     result = await signedRequest(ctx, method, path, bodyObj, currentPath);
   }
   return result;
