@@ -68,13 +68,13 @@
       else dropExp(v);
     });
   }
-  function walk(o) {
+  function walk(o, strict) {
     if (!o || typeof o !== "object") return;
-    if (isRights(o)) patchRights(o);
+    if (strict ? (typeof o.rightsType === "string") : isRights(o)) patchRights(o);
     // rights/checkRights 的 {enable, rightsNo} 项：不管嵌在哪一层都置 1（类型保持服务端原样）
     if ("enable" in o && "rightsNo" in o) o.enable = like(o.enable, 1);
-    if (Array.isArray(o)) { o.forEach(walk); return; }
-    Object.keys(o).forEach(function (k) { walk(o[k]); });
+    if (Array.isArray(o)) { o.forEach(function (v) { walk(v, strict); }); return; }
+    Object.keys(o).forEach(function (k) { walk(o[k], strict); });
   }
 
   // 服务端未返回的权益键补齐：克隆服务端已有权益对象的完整形状再改字段，
@@ -192,7 +192,9 @@
   } else if (path.indexOf("getUserRightsLabelSummary") >= 0) {
     result.userRightsLabelSummary = "500113,200113,201113,300113,301113,302113,400113,401113,100113,101113,102113";
   } else {
-    walk(result); dropExp(result); // getPageInitInfo 等：遍历改写所有权益对象
+    // getPageInitInfo 等页面初始化响应：只改 rightsType 明确的权益对象，
+    // 宽松匹配会误改页面里的 status/endTime 字段导致解析失败（真机"网络不给力"）
+    walk(result, true); dropExp(result);
   }
 
   $done({ body: JSON.stringify(obj) });
