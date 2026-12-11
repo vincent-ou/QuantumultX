@@ -1,8 +1,9 @@
 # GLaDOS — 规则（配合 glados.js 使用）
-# 说明：手动签到一次抓签到请求头（优先），或打开 /console/account 抓 Cookie；分流添加 ProxyFilter.list（策略选 proxy）
+# 说明：打开 GLaDOS 任意页面即可抓取（状态接口自动触发）；手动签到一次另存签到请求头（优先回放）；没弹窗时看 QX 脚本记录里的 [glados-capture] 一行定位；分流添加 ProxyFilter.list（策略选 proxy）
 
 [rewrite_local]
 ^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/status url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 ^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 
 [task_local]
