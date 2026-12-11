@@ -154,8 +154,8 @@ async function login(acc, cache) {
 function buildDataJson(steps, deviceId) {
   const now = new Date();
   const nowMinute = now.getHours() * 60 + now.getMinutes();
-  // 分段生成：06:30 到当前时刻之间随机 5–9 段，步数合计=steps
-  const startMin = 390;
+  // 分段生成：06:30 到当前时刻之间随机 5–9 段，步数合计=steps（凌晨运行则压缩到当前时刻前）
+  const startMin = Math.min(390, Math.max(0, nowMinute - 60));
   const endMin = Math.max(startMin + 30, nowMinute);
   const segCount = randInt(5, 9);
   const weights = [];
@@ -224,7 +224,7 @@ async function uploadSteps(cache, steps) {
     method: "POST",
     headers: { "apptoken": cache.appToken, "Content-Type": "application/x-www-form-urlencoded" },
     body: formBody({
-      userid: cache.userId, last_sync_data_time: 1597306380, device_type: 0,
+      userid: cache.userId, last_sync_data_time: Math.floor(Date.now() / 1000), device_type: 0,
       last_deviceid: cache.deviceId, data_json: dataJson
     })
   });
@@ -268,9 +268,13 @@ function currentSteps(target, mode) {
     if (!cache) { const dev = genDevice(); cache = { deviceId: dev.deviceId, uuid: dev.uuid }; }
     if (cache.targetDate !== today) {
       cache.target = randInt(Math.min(acc.min, acc.max), Math.max(acc.min, acc.max));
+      if (cache.target > 98800) cache.target = 98800;
+      if (cache.target > 30000) console.log("[xiaomiyundong] " + acc.user + " 目标步数 " + cache.target + " 偏高，可能被平台风控");
       cache.targetDate = today;
+      cache.lastSteps = 0;
     }
-    const steps = currentSteps(cache.target, mode);
+    let steps = currentSteps(cache.target, mode);
+    if (steps < (cache.lastSteps || 0)) steps = cache.lastSteps; // 步数只增不减
     try {
       if (!cache.appToken || !cache.userId) await login(acc, cache);
       let r = await uploadSteps(cache, steps);
@@ -280,6 +284,7 @@ function currentSteps(target, mode) {
         r = await uploadSteps(cache, steps);
       }
       if (r.ok) {
+        cache.lastSteps = steps;
         lines.push(acc.user + "：已同步 " + steps + " 步" + (mode === "increment" ? "（今日目标 " + cache.target + "）" : ""));
         console.log("[xiaomiyundong] " + acc.user + " 成功 " + steps);
       } else {
