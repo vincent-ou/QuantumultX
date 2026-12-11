@@ -155,43 +155,19 @@
       "author": "Muse",
       "repo": "https://github.com/vincent-ou/QuantumultX",
       "keys": [
-        "re0_app_secret",
-        "re0_auth_code",
-        "re0_redirect_uri",
         "re0_gambler"
       ],
       "settings": [
         {
-          "id": "re0_app_secret",
-          "name": "应用 Secret",
-          "val": "",
-          "type": "text",
-          "desc": "RE0「我的应用」审核通过后给的应用 Secret（X-API-Key）"
-        },
-        {
-          "id": "re0_auth_code",
-          "name": "授权码 code",
-          "val": "",
-          "type": "text",
-          "desc": "授权后地址栏里的 code，只填一次，脚本换取 Token 后自动清空"
-        },
-        {
-          "id": "re0_redirect_uri",
-          "name": "redirect_uri",
-          "val": "",
-          "type": "text",
-          "desc": "授权时用的回调地址，必须与应用白名单和授权链接完全一致"
-        },
-        {
           "id": "re0_gambler",
-          "name": "高波动模式",
+          "name": "赌狗模式",
           "val": "false",
           "type": "boolean",
-          "desc": "打开后签到积分波动更大（普通模式随机 4~10 分）"
+          "desc": "关=保底签到（随机 4~10 分）；开=赌狗签到（随机增减，可能扣分）"
         }
       ],
       "descs_html": [
-        "先在 RE0「我的应用」创建 OpenAPI 应用（scope 勾 write、query）并审核通过，再打开授权页授权，把 Secret、code、redirect_uri 填到这里。"
+        "抓包重放版：开着 RE0 规则手动签到一次，脚本存下请求后每天自动签。"
       ],
       "icons": [
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
