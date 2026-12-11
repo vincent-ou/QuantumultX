@@ -145,7 +145,9 @@ async function getAppToken(loginToken) {
 
 async function login(acc, cache) {
   const { code, isEmail } = await getCode(acc.user, acc.pass);
+  await sleep(randInt(500, 1500)); // App 登录链各步之间有网络与渲染间隔，避免连发
   const { loginToken, userId } = await doLogin(code, isEmail, cache.uuid);
+  await sleep(randInt(500, 1500));
   const appToken = await getAppToken(loginToken);
   cache.loginToken = loginToken; cache.userId = userId; cache.appToken = appToken;
   return cache;
@@ -353,11 +355,12 @@ function currentSteps(target, mode) {
     // 递增模式下同一天不回退：手动重跑或抖动导致算低时保持已同步步数
     if (mode === "increment" && cache.lastStepsDate === today && cache.lastSteps > steps) steps = cache.lastSteps;
     try {
-      if (!cache.appToken || !cache.userId) await login(acc, cache);
+      if (!cache.appToken || !cache.userId) { await login(acc, cache); await sleep(randInt(1000, 3000)); }
       let r = await uploadSteps(cache, steps);
       if (!r.ok) {
         console.log("[xiaomiyundong] " + acc.user + " 上传失败(" + r.message + ")，重新登录重试");
         await login(acc, cache);
+        await sleep(randInt(1000, 3000));
         r = await uploadSteps(cache, steps);
       }
       if (r.ok) {
