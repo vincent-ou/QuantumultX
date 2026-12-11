@@ -46,7 +46,9 @@ function todayStr() {
   return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 }
 
-const APP_UA = "AliApp(AYSD/6.22.1) com.alicloud.smartdrive/6.22.1 Version/27.0.1 Channel/201200 Language/zh-Hans-CN /iOS Mobile/iPhone19,7";
+const FALLBACK_UA = "AliApp(AYSD/6.22.1) com.alicloud.smartdrive/6.22.1 Version/27.0.1 Channel/201200 Language/zh-Hans-CN /iOS Mobile/iPhone19,7";
+// 优先用抓包存下的真机 UA（App 升级后重新打开一次即更新），没有才用兜底
+const APP_UA = $prefs.valueForKey("aliyunpan_ua") || FALLBACK_UA;
 
 function post(url, headers, body) {
   return new Promise((resolve) => {
@@ -79,6 +81,12 @@ async function postRetry(url, headers, body) {
 
 // ---------- 抓包：存 refresh_token ----------
 function handleCapture() {
+  // 顺带保存真机 UA，签到请求用它回放
+  const ua = ($request.headers && ($request.headers["User-Agent"] || $request.headers["user-agent"])) || "";
+  if (ua && ua.indexOf("AliApp") >= 0 && $prefs.valueForKey("aliyunpan_ua") !== ua) {
+    $prefs.setValueForKey(ua, "aliyunpan_ua");
+    console.log("[aliyunpan-capture] UA saved");
+  }
   let token = "";
   try {
     const body = JSON.parse($request.body || "{}");
