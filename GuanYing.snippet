@@ -1,11 +1,9 @@
 # 观影GYING — 规则（配合 guanying.js 使用：抓 Cookie + 每日 10:05 自动登录，20:05 保底，账号密码在 BoxJS 填）
 # 说明：站点对大陆 IP 不可用，另需分流走海外节点（添加 ProxyFilter.list 分流资源，策略选 proxy）
 
-[rewrite_local]
 ^https?:\/\/(www\.)?(hgeme\.(com|net|org)|xn--wcv59z\.com|xn--kivn76b41nnhi\.com|xn--10vr61a3xc5x3b\.com|xn--vcsx1ip8b8w4i\.com|xn--74qz10cqsltibh40akss\.com)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js
 
-[task_local]
-5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js, tag=观影登录, enabled=true
+# 任务行（QX 任务里手动添加，远程 snippet 里的 task 不生效）：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/guanying.js, tag=观影登录, enabled=true
 
 [mitm]
 hostname = www.hgeme.com, hgeme.com, www.hgeme.net, hgeme.net, www.hgeme.org, hgeme.org, xn--wcv59z.com, xn--kivn76b41nnhi.com, xn--10vr61a3xc5x3b.com, xn--vcsx1ip8b8w4i.com, xn--74qz10cqsltibh40akss.com
