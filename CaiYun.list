@@ -1,0 +1,4 @@
+# 彩云天气 — 分流（上传信息拦截，配合 CaiYun.snippet 使用，添加为分流资源）
+
+# 上传信息
+host, gather.colorfulclouds.net, reject
