@@ -30,14 +30,20 @@
       (typeof o.rightsType === "string" || ("status" in o && "endTime" in o));
   }
 
+  // 保持服务端原类型：数字字段写数字，字符串字段写字符串
+  function like(orig, num) { return typeof orig === "number" ? num : String(num); }
+
   function patchRights(o) {
-    o.status = "2";
+    o.status = like(o.status, 2);
     if ("endTime" in o) o.endTime = String(o.endTime).indexOf("到期") >= 0 ? END_DATE + "到期" : END_DATE;
     if ("beginTime" in o && !o.beginTime) o.beginTime = BEGIN_DATE;
-    if ("residualSecond" in o) o.residualSecond = residual();
-    if ("overdueSecond" in o) o.overdueSecond = "0";
-    if ("deviceOverflow" in o) o.deviceOverflow = "0";
+    if ("residualSecond" in o) o.residualSecond = like(o.residualSecond, Number(residual()));
+    if ("overdueSecond" in o) o.overdueSecond = like(o.overdueSecond, 0);
+    if ("deviceOverflow" in o) o.deviceOverflow = like(o.deviceOverflow, 0);
     if ("level" in o && !o.level) o.level = 1;
+    // 次数型权益：剩余次数补满
+    var total = Number(o.numTotal) || Number(o.totalNum) || 0;
+    if ("residueNum" in o && total > 0) o.residueNum = like(o.residueNum, total);
   }
 
   function walk(o) {
@@ -49,7 +55,7 @@
 
   // 服务端未返回的权益键补齐完整对象，客户端按 result.<权益>.status 判断时也能放行
   var KNOWN_RIGHTS = [
-    "VIP", "SVIP", "SVIP_LIVECAMP",
+    "VIP", "SVIP", "SVIP_LIVECAMP", "SVIP_EXP", "VIP_KM1_EXP", "VIP_KM4_EXP",
     "RELIABLE_VIP_KM1", "RELIABLE_VIP_KM4",
     "SPEED_VIP_KM1", "SPEED_VIP_KM2", "SPEED_VIP_KM3", "SPEED_VIP_KM4",
     "EXAM_SKILL_KM1", "OVER_REPEAT_WRONG_KM1",
