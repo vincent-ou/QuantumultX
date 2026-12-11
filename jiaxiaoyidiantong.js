@@ -71,6 +71,8 @@
   function walk(o) {
     if (!o || typeof o !== "object") return;
     if (isRights(o)) patchRights(o);
+    // rights/checkRights 的 {enable, rightsNo} 项：不管嵌在哪一层都置 1（类型保持服务端原样）
+    if ("enable" in o && "rightsNo" in o) o.enable = like(o.enable, 1);
     if (Array.isArray(o)) { o.forEach(walk); return; }
     Object.keys(o).forEach(function (k) { walk(o[k]); });
   }
@@ -137,7 +139,7 @@
     if (result.rights && typeof result.rights === "object") {
       Object.keys(result.rights).forEach(function (k) {
         var r = result.rights[k];
-        if (r && typeof r === "object") r.enable = "1";
+        if (r && typeof r === "object" && "enable" in r) r.enable = like(r.enable, 1);
       });
     }
     walk(result); dropExp(result);
