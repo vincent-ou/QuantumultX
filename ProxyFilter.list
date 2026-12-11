@@ -19,3 +19,6 @@ host-suffix, glados.cloud, proxy
 host-suffix, glados.vip, proxy
 host-suffix, glados-facility.com, proxy
 host-suffix, railgun.info, proxy
+
+# RE0
+host-suffix, re0.me, proxy
