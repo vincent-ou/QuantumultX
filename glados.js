@@ -7,26 +7,25 @@ GLaDOS — 自动签到 + 积分兑换（多账号版）
 说明：
 - 抓取：手动签到一次保存签到请求头（优先回放），或打开 /console/account 保存 Cookie + UA + Authorization；按「域名+邮箱」自动识别账号，重复抓取只更新不新增
 - 兼容旧版存储：自动导入 GLaDOS_Cookies:<域名>、GLaDOS_Domains 及旧单账号键里的 Cookie
-- 定时任务：逐个账号查状态 → 签到 → 查积分；积分兑换可选（BoxJS 开关，默认关），开启后满门槛（默认 500）自动兑换 plan500（今日已手动签过的账号也会兑换，兑换后重新查积分）
+- 定时任务：逐个账号查状态 → 签到 → 查积分；积分兑换可选（BoxJS 开关，默认关），开启后积分达到门槛（默认 500）才兑换：优先 plan500（500 分兑 100 天），被拒才退 plan100（100 分兑 10 天）；未达门槛不兑换、继续攒分（今日已手动签过的账号也会兑换，兑换后重新查积分）
 - 防封：触发后随机延迟 1~30 分钟、账号间随机停顿 20~60 秒、每账号每天只签一次、失败按类型重试（网络/429/5xx 重试，鉴权失败不重试）
 - 响应 Set-Cookie 自动合并回账号 Cookie，延长登录态
 - 分流：添加 ProxyFilter.list（策略选 proxy）
 
 [rewrite_local]
-^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
-^https:\/\/(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 
 [task_local]
 5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js, tag=GLaDOS签到, enabled=true
 
 [mitm]
-hostname = glados.network, glados.rocks, glados.one, glados.space, glados.cloud, glados.vip, glados-facility.com, railgun.info
+hostname = glados.network, *.glados.network, glados.rocks, *.glados.rocks, glados.one, *.glados.one, glados.space, *.glados.space, glados.cloud, *.glados.cloud, glados.vip, *.glados.vip, glados-facility.com, *.glados-facility.com, railgun.info, *.railgun.info
 */
 
 const ACCOUNTS_KEY = "glados_accounts";
 const EXCHANGE_SWITCH_KEY = "glados_exchange";
 const EXCHANGE_THRESHOLD_KEY = "glados_exchange_threshold";
-const EXCHANGE_PLAN = "plan500";
 const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const LEGACY_COOKIES_PREFIX = "GLaDOS_Cookies";
 const LEGACY_DOMAINS_KEY = "GLaDOS_Domains";
@@ -98,6 +97,9 @@ function classifyCheckin(code, message) {
 
 function classifyFailure(message) {
   const text = String(message || "").toLowerCase();
+  if (["turnstile", "captcha", "verification required", "cloudflare", "人机验证", "验证码"].some((k) => text.indexOf(k) !== -1)) {
+    return "人机验证拦截（打开 GLaDOS 手动签到一次）";
+  }
   if (text.indexOf("automated check-in detected") !== -1 || text.indexOf("device-mismatch") !== -1) {
     return "设备校验失败（重新登录手动签到一次刷新请求头）";
   }
@@ -319,14 +321,31 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
   }
   await sleep(randInt(1500, 5000));
 
-  const checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, true);
+  let checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, true);
   if (!checkin.data) {
     return { code: -2, label: label, text: "签到请求无响应（HTTP " + checkin.statusCode + "）" };
   }
-  const message = checkin.data.message || "";
-  const record = findCheckinRecord(checkin.data);
+  let message = checkin.data.message || "";
+  let record = findCheckinRecord(checkin.data);
   let code = classifyCheckin(checkin.data.code !== undefined ? checkin.data.code : -2, message);
   if (record && record.change !== undefined && code !== 1) code = 0;
+  // 回放的请求头可能过期（如手动签到时带的一次性验证信息）：失败时退回 Cookie+UA+Authorization 再试一次
+  if (code !== 0 && code !== 1 && account.signHeaders) {
+    await sleep(randInt(2000, 6000));
+    const plain = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, false);
+    if (plain.data) {
+      const plainMessage = plain.data.message || "";
+      const plainRecord = findCheckinRecord(plain.data);
+      let plainCode = classifyCheckin(plain.data.code !== undefined ? plain.data.code : -2, plainMessage);
+      if (plainRecord && plainRecord.change !== undefined && plainCode !== 1) plainCode = 0;
+      if (plainCode === 0 || plainCode === 1) {
+        checkin = plain;
+        message = plainMessage;
+        record = plainRecord;
+        code = plainCode;
+      }
+    }
+  }
   const earned = record && record.change !== undefined
     ? fmtPoints(record.change)
     : (checkin.data.points !== undefined ? fmtPoints(checkin.data.points) : parseEarnedPoints(message));
@@ -337,31 +356,44 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
       const p = resp.data.points !== undefined ? resp.data.points : (resp.data.data && resp.data.data.points);
       if (p !== undefined && p !== null && isFinite(parseFloat(p))) return parseFloat(p);
     }
-    return 0;
+    return null;
   }
 
   await sleep(randInt(1000, 4000));
+  // 实时积分优先；积分接口失败时回退签到记录里的余额快照，别误报 0 分
   let pointsNum = await fetchPoints();
+  if (pointsNum === null) {
+    pointsNum = record && record.balance !== undefined && isFinite(parseFloat(record.balance)) ? parseFloat(record.balance) : 0;
+  }
 
   let exchangeText = "跳过";
   // 今日已手动签过（code=1）的账号同样兑换：抓请求头那次手动签到不该把兑换挡掉
-  // 优先 plan500（500 分兑 100 天，费率更优），被拒再退 plan100（100 分兑 10 天，现行界面档位）
+  // 门槛先行：积分未达门槛不兑换、继续攒分。达门槛后优先 plan500（500 分兑 100 天，费率 5 分/天），
+  // 被拒才退 plan100（100 分兑 10 天，10 分/天）；门槛设在 100 以下时才直接用 plan100
   if ((code === 0 || code === 1) && exchangeEnabled) {
-    const plans = [];
-    if (pointsNum >= Math.max(exchangeThreshold, 500)) plans.push("plan500");
-    if (pointsNum >= 100) plans.push("plan100");
-    if (plans.length === 0) {
+    if (pointsNum < exchangeThreshold) {
       exchangeText = "积分不足";
     } else {
-      exchangeText = "兑换失败";
-      for (let p = 0; p < plans.length; p++) {
-        const ex = await apiWithRetry(account, "/api/user/exchange", "POST", { planType: plans[p] });
-        if (ex.data && ex.data.code === 0) {
-          exchangeText = "兑换成功(" + plans[p] + ")";
-          pointsNum = await fetchPoints();
-          break;
+      const plans = [];
+      if (pointsNum >= 500) plans.push("plan500");
+      if (pointsNum >= 100) plans.push("plan100");
+      if (plans.length === 0) {
+        exchangeText = "积分不足";
+      } else {
+        exchangeText = "兑换失败";
+        for (let p = 0; p < plans.length; p++) {
+          // 兑换只发一次：响应丢失时重试可能重复兑换，宁可报失败等明天
+          const ex = await api(account, "/api/user/exchange", "POST", { planType: plans[p] });
+          const exSetCookie = headerGet(ex.headers, "Set-Cookie");
+          if (exSetCookie) account.cookie = mergeSetCookie(account.cookie, exSetCookie);
+          if (ex.data && ex.data.code === 0) {
+            exchangeText = "兑换成功(" + plans[p] + ")";
+            const fresh = await fetchPoints();
+            pointsNum = fresh !== null ? fresh : Math.max(0, pointsNum - (plans[p] === "plan500" ? 500 : 100));
+            break;
+          }
+          exchangeText = "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
         }
-        exchangeText = "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
       }
     }
   }
