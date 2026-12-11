@@ -1,14 +1,15 @@
 /*
-GLaDOS — 自动签到 + 积分兑换
+GLaDOS — 自动签到 + 积分兑换（多账号版）
 原作者：Curtinp118（Scripthub glados.js v1.4.0 接口逻辑）、ddgksf2013（墨鱼 glados.autosign.js 请求头回放法）、evil（签到记录解析与 Authorization 抓取）
-适配版本：GLaDOS / Railgun（2026-12-11 合并两版重写；500 点兑换 100 天）
+适配版本：GLaDOS / Railgun（2026-12-11 集三家之长重写为多账号版；500 点兑换 100 天）
 清理整理：Muse — 2026-12-11（旧 Walvez 脚本链接已 404，重写为统一版）
 
 说明：
-- 抓取方式二选一，脚本自动优先请求头回放：在 GLaDOS 签到页手动签到一次，脚本保存签到请求的完整请求头（含 Authorization、Extra-Data）；或打开 /console/account 页面保存 Cookie（须含成对 sess 与 sess.sig）并记录浏览器 UA
-- 兼容旧版存储：自动读取 GLaDOS_Cookies:<域名> 与 GLaDOS_Domains 里已存的 Cookie，不用重新抓
-- 定时任务：查状态 → 签到 → 查积分；积分兑换默认关闭，BoxJS 里打开开关后满 500 分自动兑换 plan500
-- 防封：触发后随机延迟 1~30 分钟、每天只签一次、请求间随机停顿、失败只重试一次
+- 抓取：手动签到一次保存签到请求头（优先回放），或打开 /console/account 保存 Cookie + UA + Authorization；按「域名+邮箱」自动识别账号，重复抓取只更新不新增
+- 兼容旧版存储：自动导入 GLaDOS_Cookies:<域名>、GLaDOS_Domains 及旧单账号键里的 Cookie
+- 定时任务：逐个账号查状态 → 签到 → 查积分；积分兑换可选（BoxJS 开关，默认关），开启后满门槛（默认 500）自动兑换 plan500
+- 防封：触发后随机延迟 1~30 分钟、账号间随机停顿 20~60 秒、每账号每天只签一次、失败按类型重试（网络/429/5xx 重试，鉴权失败不重试）
+- 响应 Set-Cookie 自动合并回账号 Cookie，延长登录态
 - 分流：添加 ProxyFilter.list（策略选 proxy）
 
 [rewrite_local]
@@ -22,18 +23,13 @@ GLaDOS — 自动签到 + 积分兑换
 hostname = glados.network, glados.rocks, glados.one, glados.space, glados.cloud, glados.vip, glados-facility.com, railgun.info
 */
 
-const COOKIE_KEY = "glados_cookie";
-const UA_KEY = "glados_ua";
-const DOMAIN_KEY = "glados_domain";
-const LAST_KEY = "glados_last_sign_date";
+const ACCOUNTS_KEY = "glados_accounts";
 const EXCHANGE_SWITCH_KEY = "glados_exchange";
-const SIGN_HEADERS_KEY = "glados_sign_headers";
-const AUTH_KEY = "glados_authorization";
+const EXCHANGE_THRESHOLD_KEY = "glados_exchange_threshold";
+const EXCHANGE_PLAN = "plan500";
+const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const LEGACY_COOKIES_PREFIX = "GLaDOS_Cookies";
 const LEGACY_DOMAINS_KEY = "GLaDOS_Domains";
-const EXCHANGE_PLAN = "plan500";
-const EXCHANGE_THRESHOLD = 500;
-const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 function notify(title, subtitle, body) {
   if (typeof $notify !== "undefined") $notify(title, subtitle, body);
@@ -43,9 +39,13 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function randInt(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+
 function todayStr() {
   const d = new Date();
-  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
 function headerGet(headers, name) {
@@ -58,6 +58,16 @@ function headerGet(headers, name) {
     }
   }
   return "";
+}
+
+function maskEmail(email) {
+  const text = String(email || "");
+  const at = text.lastIndexOf("@");
+  if (at <= 0) return text || "未知账户";
+  const name = text.slice(0, at);
+  const domain = text.slice(at + 1);
+  const masked = name.length <= 2 ? "***" : name.slice(0, 2) + "***" + name.slice(-1);
+  return masked + "@" + domain;
 }
 
 function validateCookie(cookie) {
@@ -82,17 +92,17 @@ function classifyCheckin(code, message) {
   if (n === 1) return 1;
   const text = String(message || "").toLowerCase();
   if (/got\s+\d+\s+points?/.test(text)) return 0;
-  if (["repeat", "already", "重复", "已签到", "签到过", "请勿"].some((k) => text.indexOf(k) !== -1)) return 1;
+  if (["repeat", "already", "please try tomorrow", "return tomorrow", "重复", "已签到", "签到过", "请勿", "明天再试"].some((k) => text.indexOf(k) !== -1)) return 1;
   return n;
 }
 
 function classifyFailure(message) {
   const text = String(message || "").toLowerCase();
   if (text.indexOf("automated check-in detected") !== -1 || text.indexOf("device-mismatch") !== -1) {
-    return "设备校验失败（重新登录抓 Cookie 同步 UA）";
+    return "设备校验失败（重新登录手动签到一次刷新请求头）";
   }
-  if (["没有权限", "权限不足", "未登录", "登录已失效", "unauthorized", "forbidden", "invalid token"].some((k) => text.indexOf(k) !== -1)) {
-    return "鉴权失败（重新抓 Cookie）";
+  if (["没有权限", "权限不足", "未登录", "登录已失效", "unauthorized", "forbidden", "invalid token", "token error", "not login"].some((k) => text.indexOf(k) !== -1)) {
+    return "鉴权失败（重新登录抓取）";
   }
   return "签到失败";
 }
@@ -109,116 +119,184 @@ function findCheckinRecord(data) {
     : [];
   const checkinRecords = records.filter((r) => r.business === "system:checkin");
   if (checkinRecords.length > 0) {
-    const d = new Date();
-    const todayKey = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    return checkinRecords.find((r) => r.detail === todayKey) || checkinRecords[0];
+    return checkinRecords.find((r) => r.detail === todayStr()) || checkinRecords[0];
   }
   return records.some((r) => r.business) ? undefined : records[0];
 }
 
-function api(domain, path, method, cookie, ua, body, extraHeaders) {
+// 把响应 Set-Cookie 合并进已有 Cookie（只更新同名键）
+function mergeSetCookie(cookie, setCookieHeader) {
+  if (!setCookieHeader) return cookie;
+  const jar = {};
+  const order = [];
+  String(cookie || "").split(";").forEach((part) => {
+    const idx = part.indexOf("=");
+    if (idx === -1) return;
+    const k = part.slice(0, idx).trim();
+    if (!k) return;
+    jar[k] = part.slice(idx + 1).trim();
+    order.push(k);
+  });
+  const rawList = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+  rawList.forEach((raw) => {
+    String(raw).split(/,(?=\s*[A-Za-z0-9_.-]+=)/).forEach((piece) => {
+      const first = piece.split(";")[0];
+      const idx = first.indexOf("=");
+      if (idx === -1) return;
+      const k = first.slice(0, idx).trim();
+      const v = first.slice(idx + 1).trim();
+      if (!k) return;
+      if (!(k in jar)) order.push(k);
+      jar[k] = v;
+    });
+  });
+  return order.map((k) => k + "=" + jar[k]).join("; ");
+}
+
+function loadAccounts() {
+  let accounts = [];
+  try {
+    const raw = $prefs.valueForKey(ACCOUNTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) accounts = parsed.filter((a) => a && a.domain && a.cookie);
+    }
+  } catch (e) { accounts = []; }
+  if (accounts.length > 0) return accounts;
+  // 首次运行：导入旧版存储
+  try {
+    const domains = JSON.parse($prefs.valueForKey(LEGACY_DOMAINS_KEY) || "[]");
+    domains.forEach((domain) => {
+      const list = JSON.parse($prefs.valueForKey(LEGACY_COOKIES_PREFIX + ":" + domain) || "[]");
+      if (!Array.isArray(list)) return;
+      list.forEach((item) => {
+        if (typeof item === "string" && item) {
+          accounts.push({ domain: domain, cookie: item, ua: DEFAULT_UA, auth: "", signHeaders: null, email: "", lastSignDate: "" });
+        } else if (item && typeof item.cookie === "string" && item.cookie) {
+          accounts.push({ domain: domain, cookie: item.cookie, ua: item.userAgent || DEFAULT_UA, auth: "", signHeaders: null, email: "", lastSignDate: "" });
+        }
+      });
+    });
+  } catch (e) { /* ignore */ }
+  try {
+    const singleCookie = $prefs.valueForKey("glados_cookie");
+    const singleDomain = $prefs.valueForKey("glados_domain");
+    if (singleCookie && singleDomain && !accounts.some((a) => a.cookie === singleCookie)) {
+      let signHeaders = null;
+      try { signHeaders = JSON.parse($prefs.valueForKey("glados_sign_headers") || "null"); } catch (e) { signHeaders = null; }
+      accounts.push({
+        domain: singleDomain,
+        cookie: singleCookie,
+        ua: $prefs.valueForKey("glados_ua") || DEFAULT_UA,
+        auth: $prefs.valueForKey("glados_authorization") || "",
+        signHeaders: signHeaders && signHeaders.headers ? signHeaders.headers : null,
+        email: "",
+        lastSignDate: $prefs.valueForKey("glados_last_sign_date") || ""
+      });
+    }
+  } catch (e) { /* ignore */ }
+  if (accounts.length > 0) saveAccounts(accounts);
+  return accounts;
+}
+
+function saveAccounts(accounts) {
+  $prefs.setValueForKey(JSON.stringify(accounts), ACCOUNTS_KEY);
+}
+
+function upsertAccount(accounts, incoming) {
+  let idx = -1;
+  if (incoming.email) {
+    idx = accounts.findIndex((a) => a.domain === incoming.domain && a.email === incoming.email);
+  }
+  if (idx === -1) {
+    idx = accounts.findIndex((a) => a.cookie === incoming.cookie);
+  }
+  if (idx === -1) {
+    accounts.push(incoming);
+    return { isNew: true, index: accounts.length - 1 };
+  }
+  const old = accounts[idx];
+  accounts[idx] = {
+    domain: incoming.domain,
+    cookie: incoming.cookie || old.cookie,
+    ua: incoming.ua || old.ua,
+    auth: incoming.auth || old.auth,
+    signHeaders: incoming.signHeaders || old.signHeaders,
+    email: incoming.email || old.email,
+    lastSignDate: old.lastSignDate || ""
+  };
+  return { isNew: false, index: idx };
+}
+
+function api(account, path, method, body, useSignHeaders) {
   return new Promise((resolve) => {
     const headers = {
       "Content-Type": "application/json;charset=UTF-8",
       "Accept": "application/json, text/plain, */*",
-      "Origin": "https://" + domain,
-      "Referer": "https://" + domain + "/console/checkin",
-      "User-Agent": ua || DEFAULT_UA,
-      "Cookie": cookie
+      "Origin": "https://" + account.domain,
+      "Referer": "https://" + account.domain + "/console/checkin",
+      "User-Agent": account.ua || DEFAULT_UA,
+      "Cookie": account.cookie
     };
-    if (extraHeaders) {
-      const auth = headerGet(extraHeaders, "Authorization");
-      const extra = headerGet(extraHeaders, "Extra-Data");
+    if (useSignHeaders && account.signHeaders) {
+      const auth = headerGet(account.signHeaders, "Authorization");
+      const extra = headerGet(account.signHeaders, "Extra-Data");
       if (auth) headers["Authorization"] = auth;
       if (extra) headers["Extra-Data"] = extra;
     }
-    if (!headers["Authorization"]) {
-      const storedAuth = $prefs.valueForKey(AUTH_KEY);
-      if (storedAuth) headers["Authorization"] = storedAuth;
-    }
-    const opts = {
-      url: "https://" + domain + path,
-      method: method,
-      headers: headers
-    };
+    if (!headers["Authorization"] && account.auth) headers["Authorization"] = account.auth;
+    const opts = { url: "https://" + account.domain + path, method: method, headers: headers };
     if (body !== undefined) opts.body = JSON.stringify(body);
     $task.fetch(opts).then(
       (r) => {
         let data = null;
         try { data = JSON.parse(r.body || ""); } catch (e) { /* ignore */ }
-        resolve({ statusCode: r.statusCode, data: data, raw: r.body || "" });
+        resolve({ statusCode: r.statusCode, data: data, raw: r.body || "", headers: r.headers || {} });
       },
-      () => resolve({ statusCode: 0, data: null, raw: "" })
+      () => resolve({ statusCode: 0, data: null, raw: "", headers: {} })
     );
   });
 }
 
-async function runTask() {
+function shouldRetry(resp) {
+  if (!resp.data && resp.statusCode === 0) return true;
+  return resp.statusCode === 429 || resp.statusCode >= 500;
+}
+
+async function apiWithRetry(account, path, method, body, useSignHeaders) {
+  let resp = await api(account, path, method, body, useSignHeaders);
+  if (shouldRetry(resp)) {
+    await sleep(randInt(30, 90) * 1000);
+    resp = await api(account, path, method, body, useSignHeaders);
+  }
+  const setCookie = headerGet(resp.headers, "Set-Cookie");
+  if (setCookie) {
+    const merged = mergeSetCookie(account.cookie, setCookie);
+    if (merged !== account.cookie) account.cookie = merged;
+  }
+  return resp;
+}
+
+async function signOneAccount(account, exchangeEnabled, exchangeThreshold) {
   const today = todayStr();
-  if ($prefs.valueForKey(LAST_KEY) === today) {
-    console.log("GLaDOS签到：今日已签，跳过");
-    $done();
-    return;
+  const label = account.email ? maskEmail(account.email) : account.domain;
+  if (account.lastSignDate === today) {
+    return { code: 1, label: label, text: "今日已签（本地记录）" };
   }
-  let cookie = $prefs.valueForKey(COOKIE_KEY);
-  let domain = $prefs.valueForKey(DOMAIN_KEY);
-  let ua = $prefs.valueForKey(UA_KEY) || DEFAULT_UA;
-  // 优先用手动签到时抓到的完整请求头回放（墨鱼版做法，含 Authorization / Extra-Data）
-  let signHeaders = null;
-  try { signHeaders = JSON.parse($prefs.valueForKey(SIGN_HEADERS_KEY) || "null"); } catch (e) { signHeaders = null; }
-  if (signHeaders && signHeaders.headers && signHeaders.domain) {
-    cookie = headerGet(signHeaders.headers, "Cookie") || cookie;
-    domain = signHeaders.domain;
-    ua = headerGet(signHeaders.headers, "User-Agent") || ua;
-  }
-  if (!cookie || !domain) {
-    // 兼容旧版存储（GLaDOS_Cookies:<域名> + GLaDOS_Domains）
-    try {
-      const domains = JSON.parse($prefs.valueForKey(LEGACY_DOMAINS_KEY) || "[]");
-      for (let i = 0; i < domains.length; i++) {
-        const list = JSON.parse($prefs.valueForKey(LEGACY_COOKIES_PREFIX + ":" + domains[i]) || "[]");
-        if (Array.isArray(list) && list.length > 0) {
-          const first = list[0];
-          if (typeof first === "string") {
-            cookie = first;
-          } else if (first && typeof first.cookie === "string") {
-            cookie = first.cookie;
-            if (typeof first.userAgent === "string" && first.userAgent.trim()) ua = first.userAgent.trim();
-          }
-          if (cookie) { domain = domains[i]; break; }
-        }
-      }
-    } catch (e) { /* ignore */ }
-  }
-  if (!cookie || !domain) {
-    notify("GLaDOS签到", "无 Cookie", "先打开 GLaDOS 的 /console/account 页面抓一次 Cookie");
-    $done();
-    return;
-  }
-  const validation = validateCookie(cookie);
+  const validation = validateCookie(account.cookie);
   if (!validation.valid) {
-    notify("GLaDOS签到", "Cookie 无效", validation.message + "，重新抓一次");
-    $done();
-    return;
+    return { code: -1, label: label, text: "Cookie 无效：" + validation.message };
   }
 
-  const delayMin = 1 + Math.floor(Math.random() * 30);
-  console.log("GLaDOS签到：随机延迟 " + delayMin + " 分钟后签到");
-  await sleep(delayMin * 60000);
-
-  // 先查状态（仿真人顺序）
-  const statusBefore = await api(domain, "/api/user/status", "GET", cookie, ua);
-  await sleep(1500 + Math.floor(Math.random() * 3500));
-
-  let checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain }, signHeaders && signHeaders.headers);
-  if (!checkin.data) {
-    await sleep(30000 + Math.floor(Math.random() * 60000));
-    checkin = await api(domain, "/api/user/checkin", "POST", cookie, ua, { token: domain }, signHeaders && signHeaders.headers);
+  const statusBefore = await apiWithRetry(account, "/api/user/status", "GET");
+  if (statusBefore.data && statusBefore.data.data && statusBefore.data.data.email) {
+    account.email = statusBefore.data.data.email;
   }
+  await sleep(randInt(1500, 5000));
+
+  const checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, true);
   if (!checkin.data) {
-    notify("GLaDOS签到", "失败", "签到请求无响应");
-    $done();
-    return;
+    return { code: -2, label: label, text: "签到请求无响应（HTTP " + checkin.statusCode + "）" };
   }
   const message = checkin.data.message || "";
   const record = findCheckinRecord(checkin.data);
@@ -228,24 +306,25 @@ async function runTask() {
     ? String(parseInt(parseFloat(record.change), 10))
     : (checkin.data.points !== undefined ? String(checkin.data.points) : parseEarnedPoints(message));
 
-  await sleep(1000 + Math.floor(Math.random() * 3000));
-  const pointsResp = await api(domain, "/api/user/points", "GET", cookie, ua);
+  await sleep(randInt(1000, 4000));
+  const pointsResp = await apiWithRetry(account, "/api/user/points", "GET");
   let pointsNum = 0;
   if (pointsResp.data) {
     const p = pointsResp.data.points !== undefined ? pointsResp.data.points : (pointsResp.data.data && pointsResp.data.data.points);
     if (p !== undefined && p !== null) pointsNum = parseInt(parseFloat(p), 10);
   }
 
-  const exchangeEnabled = $prefs.valueForKey(EXCHANGE_SWITCH_KEY) === "true";
   let exchangeText = "跳过";
-  if (code === 0 && exchangeEnabled && pointsNum >= EXCHANGE_THRESHOLD) {
-    const ex = await api(domain, "/api/user/exchange", "POST", cookie, ua, { planType: EXCHANGE_PLAN });
-    exchangeText = ex.data && ex.data.code === 0 ? "兑换成功(" + EXCHANGE_PLAN + ")" : "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
-  } else if (code === 0) {
-    exchangeText = "积分不足";
+  if (code === 0 && exchangeEnabled) {
+    if (pointsNum >= exchangeThreshold) {
+      const ex = await apiWithRetry(account, "/api/user/exchange", "POST", { planType: EXCHANGE_PLAN });
+      exchangeText = ex.data && ex.data.code === 0 ? "兑换成功(" + EXCHANGE_PLAN + ")" : "兑换失败: " + ((ex.data && ex.data.message) || "无响应");
+    } else {
+      exchangeText = "积分不足";
+    }
   }
 
-  const statusAfter = await api(domain, "/api/user/status", "GET", cookie, ua);
+  const statusAfter = await apiWithRetry(account, "/api/user/status", "GET");
   let leftDays = "N/A";
   const sd = statusAfter.data && statusAfter.data.data;
   if (sd && sd.leftDays !== undefined && sd.leftDays !== null) {
@@ -253,47 +332,85 @@ async function runTask() {
   }
 
   if (code === 0) {
-    $prefs.setValueForKey(today, LAST_KEY);
-    notify("GLaDOS签到", "成功 +" + earned + " 积分", "剩余 " + leftDays + " | 总积分 " + pointsNum + " | " + exchangeText);
-  } else if (code === 1) {
-    $prefs.setValueForKey(today, LAST_KEY);
-    notify("GLaDOS签到", "今日已签到", "剩余 " + leftDays + " | 总积分 " + pointsNum);
-  } else {
-    notify("GLaDOS签到", classifyFailure(message), message || "未知错误");
+    account.lastSignDate = today;
+    return { code: 0, label: label, text: "+" + earned + " 积分 | 剩余 " + leftDays + " | 总积分 " + pointsNum + " | " + exchangeText };
   }
+  if (code === 1) {
+    account.lastSignDate = today;
+    return { code: 1, label: label, text: "今日已签到 | 剩余 " + leftDays + " | 总积分 " + pointsNum };
+  }
+  return { code: code, label: label, text: classifyFailure(message) + (message ? "：" + message : "") };
+}
+
+async function runTask() {
+  const accounts = loadAccounts();
+  if (accounts.length === 0) {
+    notify("GLaDOS签到", "无账号", "先手动签到一次或打开 /console/account 抓取登录凭据");
+    $done();
+    return;
+  }
+  const exchangeEnabled = $prefs.valueForKey(EXCHANGE_SWITCH_KEY) === "true";
+  const thresholdRaw = parseInt($prefs.valueForKey(EXCHANGE_THRESHOLD_KEY) || "", 10);
+  const exchangeThreshold = isFinite(thresholdRaw) && thresholdRaw > 0 ? thresholdRaw : 500;
+
+  const delayMin = randInt(1, 30);
+  console.log("GLaDOS签到：共 " + accounts.length + " 个账号，随机延迟 " + delayMin + " 分钟后开始");
+  await sleep(delayMin * 60000);
+
+  const results = [];
+  for (let i = 0; i < accounts.length; i++) {
+    if (i > 0) await sleep(randInt(20, 60) * 1000);
+    const result = await signOneAccount(accounts[i], exchangeEnabled, exchangeThreshold);
+    results.push(result);
+    saveAccounts(accounts);
+  }
+
+  const ok = results.filter((r) => r.code === 0).length;
+  const dup = results.filter((r) => r.code === 1).length;
+  const fail = results.length - ok - dup;
+  notify("GLaDOS签到", "完成", "账号 " + results.length + " | ✅" + ok + " 🔁" + dup + " ❌" + fail);
+  results.forEach((r) => {
+    const icon = r.code === 0 ? "✅" : r.code === 1 ? "🔁" : "❌";
+    notify(icon + " " + r.label, r.code === 0 ? "签到成功" : r.code === 1 ? "今日已签" : "失败", r.text);
+  });
   $done();
 }
 
-function runRewrite() {
+async function runRewrite() {
   const url = $request.url || "";
   const host = headerGet($request.headers, "Host") || ((url.match(/^https?:\/\/([^/]+)/) || [])[1]) || "";
-  const auth = headerGet($request.headers, "Authorization");
-  if (auth) $prefs.setValueForKey(auth, AUTH_KEY);
-  if (url.indexOf("/api/user/checkin") !== -1) {
-    // 手动签到时保存完整请求头，定时任务回放（墨鱼版做法）
-    const saved = $prefs.valueForKey(SIGN_HEADERS_KEY);
-    const payload = JSON.stringify({ domain: host, headers: $request.headers });
-    $prefs.setValueForKey(payload, SIGN_HEADERS_KEY);
-    if (payload !== saved) {
-      notify("GLaDOS抓包", "签到请求头已保存", host + "，定时任务将回放签到");
-    }
-    $done({});
-    return;
-  }
   const cookie = headerGet($request.headers, "Cookie");
   const ua = headerGet($request.headers, "User-Agent") || DEFAULT_UA;
+  const auth = headerGet($request.headers, "Authorization");
+  const isCheckin = url.indexOf("/api/user/checkin") !== -1;
+
+  if (!host || !cookie) { $done({}); return; }
   const validation = validateCookie(cookie);
-  if (!validation.valid) {
-    notify("GLaDOS抓包失败", "Cookie 格式无效", validation.message);
-    $done({});
-    return;
+  if (!validation.valid && !isCheckin) { $done({}); return; }
+
+  const incoming = {
+    domain: host,
+    cookie: cookie,
+    ua: ua,
+    auth: auth,
+    signHeaders: isCheckin ? $request.headers : null,
+    email: "",
+    lastSignDate: ""
+  };
+
+  // 用状态接口识别账号邮箱，按「域名+邮箱」去重
+  const status = await api(incoming, "/api/user/status", "GET");
+  if (status.data && status.data.data && status.data.data.email) {
+    incoming.email = status.data.data.email;
   }
-  const old = $prefs.valueForKey(COOKIE_KEY);
-  $prefs.setValueForKey(cookie, COOKIE_KEY);
-  $prefs.setValueForKey(ua, UA_KEY);
-  $prefs.setValueForKey(host, DOMAIN_KEY);
-  if (cookie !== old) {
-    notify("GLaDOS抓包", "Cookie 已保存", host + "，定时任务将自动签到");
+
+  const accounts = loadAccounts();
+  const before = JSON.stringify(accounts);
+  const result = upsertAccount(accounts, incoming);
+  saveAccounts(accounts);
+  if (JSON.stringify(accounts) !== before) {
+    notify("GLaDOS抓包", result.isNew ? "新账号已保存" : "账号凭据已更新",
+      (incoming.email ? maskEmail(incoming.email) : host) + " | 共 " + accounts.length + " 个账号");
   }
   $done({});
 }
