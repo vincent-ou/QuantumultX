@@ -1,11 +1,9 @@
 # 什么值得买 — 规则（配合 shenmezhidemai.js 使用）
 # 说明：打开什么值得买 App 任意页面即可抓取 Cookie（按 smzdm_id 识别账号，新账号或 sess 变化才弹窗）；任务 10:05 签到、20:05 保底；国内站点直连，不用加分流
 
-[rewrite_local]
 ^https?:\/\/user-api\.smzdm\.com\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/shenmezhidemai.js
 
-[task_local]
-5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/shenmezhidemai.js, tag=什么值得买签到, enabled=true
+# 任务行（QX 任务里手动添加，远程 snippet 里的 task 不生效）：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/shenmezhidemai.js, tag=什么值得买签到, enabled=true
 
 [mitm]
 hostname = user-api.smzdm.com
