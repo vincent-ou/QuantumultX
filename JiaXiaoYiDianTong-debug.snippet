@@ -1,5 +1,5 @@
 # 驾校一点通 — 抓包调试规则（配合 jiaxiaoyidiantong-debug.js 使用，抓完删除）
-^https://[a-z0-9.-]*jxedt\.com/ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong-debug.js
+^https://[a-z0-9.-]*(jxedt|ksedt|xueche)\.com/ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/jiaxiaoyidiantong-debug.js
 
 [mitm]
-hostname = *.jxedt.com
+hostname = *.jxedt.com, *.ksedt.com, *.xueche.com
