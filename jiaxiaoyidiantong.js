@@ -13,8 +13,10 @@
   var body = $response.body;
   var url = $request.url || "";
   var path = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
-  var END_DATE = "2099-12-31";
-  var END_TS = Date.UTC(2099, 11, 31) / 1000;
+  // 到期取 10 年后：2099 的 residualSecond 约 23 亿秒，超过 32 位整数上限，
+  // 客户端模型按 Int32 解析会失败报"网络不给力"（2026-12-11 真机）
+  var END_DATE = "2036-12-31";
+  var END_TS = Date.UTC(2036, 11, 31) / 1000;
   var BEGIN_DATE = "2022-06-29";
 
   // 命中日志：真机在脚本记录搜 [jxydt] 即可确认规则有没有打中
