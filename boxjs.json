@@ -122,19 +122,27 @@
       "author": "Muse",
       "repo": "https://github.com/vincent-ou/QuantumultX",
       "keys": [
-        "glados_exchange"
+        "glados_exchange",
+        "glados_exchange_threshold"
       ],
       "settings": [
         {
           "id": "glados_exchange",
-          "name": "积分满500自动兑换",
+          "name": "积分自动兑换",
           "val": "false",
           "type": "boolean",
-          "desc": "打开后签到成功且积分满500时自动兑换 plan500"
+          "desc": "打开后签到成功且积分达到门槛时自动兑换 plan500"
+        },
+        {
+          "id": "glados_exchange_threshold",
+          "name": "兑换门槛（积分）",
+          "val": "500",
+          "type": "number",
+          "desc": "积分达到这个数才兑换，默认 500"
         }
       ],
       "descs_html": [
-        "Cookie 靠打开 GLaDOS 的 /console/account 页面抓取（或自动读取旧版已存 Cookie），不用在这里填。"
+        "多账号版：手动签到一次或打开 /console/account 自动抓取，按邮箱识别账号，不用在这里填。"
       ],
       "icons": [
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg",
