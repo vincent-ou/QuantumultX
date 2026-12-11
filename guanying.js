@@ -179,6 +179,8 @@ async function passPow(base, cookie) {
 
 // ---------- 登录与会话检查 ----------
 async function doLogin(base, cookie, username, password) {
+  // 真人要填账号密码再点登录，提交前留打字间隔
+  await sleep(3000 + Math.floor(Math.random() * 5000));
   const body = "code=&siteid=1&dosubmit=1&cookietime=10506240" +
     "&username=" + encodeURIComponent(username) +
     "&password=" + encodeURIComponent(password);
@@ -245,7 +247,11 @@ async function runTask() {
   const captchaDomains = [];
 
   const tryDomains = async (domains) => {
+    let firstTry = true;
     for (const domain of domains) {
+      // 换域名重试之间留间隔，避免多域名连打像扫描
+      if (!firstTry) await sleep(3000 + Math.floor(Math.random() * 5000));
+      firstTry = false;
       const base = "https://" + domain;
       console.log("观影登录：尝试域名 " + domain);
       const pow = await passPow(base, cookie);
@@ -256,6 +262,7 @@ async function runTask() {
         const login = await doLogin(base, cookie, username, password);
         cookie = login.cookie;
         if (login.status === "ok") {
+          await sleep(2000 + Math.floor(Math.random() * 4000)); // 登录后停顿再进邀请页
           await httpReq(base + "/user/invite", "GET", cookie); // 访问邀请页登记活跃
           $prefs.setValueForKey(today, LAST_KEY);
           notify("观影登录", "成功", "今日已登录（" + domain + "）");
