@@ -1,6 +1,6 @@
 /*
 GLaDOS — 自动签到 + 积分兑换
-原作者：Curtinp118（Scripthub glados.js v1.4.0 接口逻辑）、ddgksf2013（墨鱼 glados.autosign.js 请求头回放法）
+原作者：Curtinp118（Scripthub glados.js v1.4.0 接口逻辑）、ddgksf2013（墨鱼 glados.autosign.js 请求头回放法）、evil（签到记录解析与 Authorization 抓取）
 适配版本：GLaDOS / Railgun（2026-12-11 合并两版重写；500 点兑换 100 天）
 清理整理：Muse — 2026-12-11（旧 Walvez 脚本链接已 404，重写为统一版）
 
@@ -28,6 +28,7 @@ const DOMAIN_KEY = "glados_domain";
 const LAST_KEY = "glados_last_sign_date";
 const EXCHANGE_SWITCH_KEY = "glados_exchange";
 const SIGN_HEADERS_KEY = "glados_sign_headers";
+const AUTH_KEY = "glados_authorization";
 const LEGACY_COOKIES_PREFIX = "GLaDOS_Cookies";
 const LEGACY_DOMAINS_KEY = "GLaDOS_Domains";
 const EXCHANGE_PLAN = "plan500";
@@ -101,6 +102,20 @@ function parseEarnedPoints(message) {
   return m ? String(parseInt(m[1], 10)) : "0";
 }
 
+// 从签到响应 list 里找今日签到记录（evil 版解析法：business=system:checkin，change=今日所得）
+function findCheckinRecord(data) {
+  const records = Array.isArray(data && data.list)
+    ? data.list.filter((r) => r && typeof r === "object")
+    : [];
+  const checkinRecords = records.filter((r) => r.business === "system:checkin");
+  if (checkinRecords.length > 0) {
+    const d = new Date();
+    const todayKey = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    return checkinRecords.find((r) => r.detail === todayKey) || checkinRecords[0];
+  }
+  return records.some((r) => r.business) ? undefined : records[0];
+}
+
 function api(domain, path, method, cookie, ua, body, extraHeaders) {
   return new Promise((resolve) => {
     const headers = {
@@ -116,6 +131,10 @@ function api(domain, path, method, cookie, ua, body, extraHeaders) {
       const extra = headerGet(extraHeaders, "Extra-Data");
       if (auth) headers["Authorization"] = auth;
       if (extra) headers["Extra-Data"] = extra;
+    }
+    if (!headers["Authorization"]) {
+      const storedAuth = $prefs.valueForKey(AUTH_KEY);
+      if (storedAuth) headers["Authorization"] = storedAuth;
     }
     const opts = {
       url: "https://" + domain + path,
@@ -202,8 +221,12 @@ async function runTask() {
     return;
   }
   const message = checkin.data.message || "";
-  const code = classifyCheckin(checkin.data.code !== undefined ? checkin.data.code : -2, message);
-  const earned = checkin.data.points !== undefined ? String(checkin.data.points) : parseEarnedPoints(message);
+  const record = findCheckinRecord(checkin.data);
+  let code = classifyCheckin(checkin.data.code !== undefined ? checkin.data.code : -2, message);
+  if (record && record.change !== undefined && code !== 1) code = 0;
+  const earned = record && record.change !== undefined
+    ? String(parseInt(parseFloat(record.change), 10))
+    : (checkin.data.points !== undefined ? String(checkin.data.points) : parseEarnedPoints(message));
 
   await sleep(1000 + Math.floor(Math.random() * 3000));
   const pointsResp = await api(domain, "/api/user/points", "GET", cookie, ua);
@@ -244,6 +267,8 @@ async function runTask() {
 function runRewrite() {
   const url = $request.url || "";
   const host = headerGet($request.headers, "Host") || ((url.match(/^https?:\/\/([^/]+)/) || [])[1]) || "";
+  const auth = headerGet($request.headers, "Authorization");
+  if (auth) $prefs.setValueForKey(auth, AUTH_KEY);
   if (url.indexOf("/api/user/checkin") !== -1) {
     // 手动签到时保存完整请求头，定时任务回放（墨鱼版做法）
     const saved = $prefs.valueForKey(SIGN_HEADERS_KEY);
