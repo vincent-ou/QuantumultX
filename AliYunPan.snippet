@@ -1,8 +1,8 @@
 # 阿里云盘 — 规则（配合 aliyunpan.js 使用）
-# 说明：清理修复版。首次开着本规则打开一次阿里云盘 App 抓令牌（旧版 aliyun_data 自动导入）；进签到页一次抓领取接口的签名头（缺了领取回 403）；国内站直连，不用海外分流。任务行需自行加到 QX 任务：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js, tag=阿里云盘签到, enabled=true
+# 说明：只签到不领取（奖励为临时容量，用户不需要）。首次开着本规则打开一次阿里云盘 App 抓令牌（旧版 aliyun_data 自动导入）；国内站直连，不用海外分流。任务行需自行加到 QX 任务：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js, tag=阿里云盘签到, enabled=true
 
 ^https://(auth|aliyundrive)\.alipan\.com/v2/account/token url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
 ^https://auth\.aliyundrive\.com/v2/account/token url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
 
 [mitm]
-hostname = auth.alipan.com, auth.aliyundrive.com, aliyundrive.alipan.com, member.aliyundrive.com
+hostname = auth.alipan.com, auth.aliyundrive.com, aliyundrive.alipan.com
