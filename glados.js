@@ -14,6 +14,7 @@ GLaDOS — 自动签到 + 积分兑换（多账号版）
 
 [rewrite_local]
 ^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/console\/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
+^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/status url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 ^https:\/\/(?:[a-z0-9-]+\.)?(glados\.(network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)\/api\/user\/checkin url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/glados.js
 
 [task_local]
@@ -45,6 +46,12 @@ function randInt(min, max) {
 function todayStr() {
   const d = new Date();
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function rootDomain(host) {
+  const h = String(host || "").toLowerCase();
+  const m = h.match(/(glados\.(?:network|rocks|one|space|cloud|vip)|glados-facility\.com|railgun\.info)$/);
+  return m ? m[1] : h;
 }
 
 function headerGet(headers, name) {
@@ -321,7 +328,7 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
   }
   await sleep(randInt(1500, 5000));
 
-  let checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, true);
+  let checkin = await apiWithRetry(account, "/api/user/checkin", "POST", { token: rootDomain(account.domain) }, true);
   if (!checkin.data) {
     return { code: -2, label: label, text: "签到请求无响应（HTTP " + checkin.statusCode + "）" };
   }
@@ -332,7 +339,7 @@ async function signOneAccount(account, exchangeEnabled, exchangeThreshold, seenK
   // 回放的请求头可能过期（如手动签到时带的一次性验证信息）：失败时退回 Cookie+UA+Authorization 再试一次
   if (code !== 0 && code !== 1 && account.signHeaders) {
     await sleep(randInt(2000, 6000));
-    const plain = await apiWithRetry(account, "/api/user/checkin", "POST", { token: account.domain }, false);
+    const plain = await apiWithRetry(account, "/api/user/checkin", "POST", { token: rootDomain(account.domain) }, false);
     if (plain.data) {
       const plainMessage = plain.data.message || "";
       const plainRecord = findCheckinRecord(plain.data);
@@ -463,10 +470,17 @@ async function runRewrite() {
   const ua = headerGet($request.headers, "User-Agent") || DEFAULT_UA;
   const auth = headerGet($request.headers, "Authorization");
   const isCheckin = url.indexOf("/api/user/checkin") !== -1;
+  const kind = isCheckin ? "checkin" : (url.indexOf("/api/user/status") !== -1 ? "status" : "account-page");
 
-  if (!host || !cookie) { $done({}); return; }
+  if (!host || !cookie) {
+    console.log("[glados-capture] drop kind=" + kind + " host=" + (host || "none") + " cookie=" + (cookie ? "yes" : "no"));
+    $done({}); return;
+  }
   const validation = validateCookie(cookie);
-  if (!validation.valid && !isCheckin) { $done({}); return; }
+  if (!validation.valid && !isCheckin) {
+    console.log("[glados-capture] drop kind=" + kind + " host=" + host + " sess-pair=no reason=" + validation.message);
+    $done({}); return;
+  }
 
   const incoming = {
     domain: host,
@@ -491,7 +505,10 @@ async function runRewrite() {
   const before = JSON.stringify(accounts);
   const result = upsertAccount(accounts, incoming);
   saveAccounts(accounts);
-  if (JSON.stringify(accounts) !== before) {
+  const changed = JSON.stringify(accounts) !== before;
+  console.log("[glados-capture] kind=" + kind + " host=" + host + " sess-pair=yes email=" + (incoming.email ? "yes" : "no") +
+    " result=" + (result.isNew ? "new" : (changed ? "updated" : "unchanged")) + " accounts=" + accounts.length);
+  if (changed) {
     notify("GLaDOS抓包", result.isNew ? "新账号已保存" : "账号凭据已更新",
       (incoming.email ? maskEmail(incoming.email) : host) + " | 共 " + accounts.length + " 个账号");
   }
