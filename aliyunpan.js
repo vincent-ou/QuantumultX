@@ -28,11 +28,6 @@ const NICK_KEY = "aliyunpan_nick_name";
 const DEVICE_KEY = "aliyunpan_device_id";
 const LAST_KEY = "aliyunpan_last_sign_date";
 const LEGACY_KEY = "aliyun_data";
-const UA_POOL = [
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1",
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
-];
 
 function notify(title, subtitle, body) {
   if (typeof $notify !== "undefined") $notify(title, subtitle, body);
@@ -72,16 +67,35 @@ function post(url, headers, body) {
   });
 }
 
+// 瞬时失败（网络/429/5xx）重试一次
+async function postRetry(url, headers, body) {
+  let resp = await post(url, headers, body);
+  if (resp.statusCode === 0 || resp.statusCode === 429 || resp.statusCode >= 500) {
+    await sleep(randInt(5000, 15000));
+    resp = await post(url, headers, body);
+  }
+  return resp;
+}
+
 // ---------- 抓包：存 refresh_token ----------
 function handleCapture() {
+  let token = "";
   try {
     const body = JSON.parse($request.body || "{}");
-    if (body && body.refresh_token) {
-      $prefs.setValueForKey(body.refresh_token, RT_KEY);
+    if (body && body.refresh_token) token = body.refresh_token;
+  } catch (e) { /* 非 JSON 再试 form 编码 */ }
+  if (!token) {
+    const m = String($request.body || "").match(/(?:^|&)refresh_token=([^&]+)/);
+    if (m) token = decodeURIComponent(m[1]);
+  }
+  if (token) {
+    const old = $prefs.valueForKey(RT_KEY);
+    if (old !== token) {
+      $prefs.setValueForKey(token, RT_KEY);
       console.log("[aliyunpan-capture] refresh_token saved");
       notify("阿里云盘签到", "令牌已保存", "之后每天自动签到领奖励");
     }
-  } catch (e) { /* 非 JSON 忽略 */ }
+  }
   $done({});
 }
 
@@ -103,19 +117,19 @@ function importLegacy() {
 
 async function refreshAccessToken() {
   const rt = $prefs.valueForKey(RT_KEY);
-  const resp = await post("https://auth.aliyundrive.com/v2/account/token", {}, {
+  const resp = await postRetry("https://auth.aliyundrive.com/v2/account/token", {}, {
     grant_type: "refresh_token",
     refresh_token: rt
   });
   const d = resp.data;
   if (!d || !d.access_token) {
     console.log("[aliyunpan] token refresh failed HTTP " + resp.statusCode + " " + resp.raw.slice(0, 200));
-    return null;
+    return { token: null, network: resp.statusCode === 0 || resp.statusCode >= 500 };
   }
   if (d.refresh_token) $prefs.setValueForKey(d.refresh_token, RT_KEY);
   if (d.nick_name) $prefs.setValueForKey(d.nick_name, NICK_KEY);
   if (d.device_id) $prefs.setValueForKey(d.device_id, DEVICE_KEY);
-  return d.access_token;
+  return { token: d.access_token, network: false };
 }
 
 function authHeaders(token) {
@@ -129,12 +143,15 @@ async function claimReward(token, url, signInCount, label) {
   const resp = await post(url, authHeaders(token), { signInDay: String(signInCount) });
   const d = resp.data || {};
   const result = d.result;
-  if (result && (result.description || result.name)) {
+  const msg = d.message || d.display_message || "";
+  // 已领取类响应按成功处理（上午领过、晚上重领时不误报失败）
+  if (/已领取|重复|already/i.test(msg)) return { ok: true, text: "已领取" };
+  if (resp.statusCode === 200 && result && (result.description || result.name)) {
     return { ok: true, text: result.description || result.name };
   }
-  if (!d.message && result) return { ok: true, text: "已领取" };
+  if (resp.statusCode === 200 && result && !msg) return { ok: true, text: "已领取" };
   console.log("[aliyunpan] " + label + " claim resp HTTP " + resp.statusCode + " " + resp.raw.slice(0, 300));
-  return { ok: false, text: d.message || d.display_message || ("HTTP " + resp.statusCode) };
+  return { ok: false, text: msg || ("HTTP " + resp.statusCode) };
 }
 
 async function runTask() {
@@ -154,10 +171,17 @@ async function runTask() {
   const delayMin = randInt(1, 30);
   console.log("阿里云盘签到：随机延迟 " + delayMin + " 分钟后执行");
   await sleep(delayMin * 60000);
+  if ($prefs.valueForKey(LAST_KEY) === today) {
+    console.log("阿里云盘签到：延迟期间已跑，跳过");
+    $done();
+    return;
+  }
 
-  const token = await refreshAccessToken();
+  const refreshed = await refreshAccessToken();
+  const token = refreshed.token;
   if (!token) {
-    notify("阿里云盘签到", "令牌失效", "打开阿里云盘 App 重新抓一次令牌");
+    notify("阿里云盘签到", refreshed.network ? "网络异常" : "令牌失效",
+      refreshed.network ? "令牌刷新没发出去，20:05 将自动重试" : "打开阿里云盘 App 重新抓一次令牌");
     $done();
     return;
   }
@@ -166,18 +190,26 @@ async function runTask() {
 
   // 签到
   await sleep(randInt(1000, 3000));
-  const signResp = await post("https://member.aliyundrive.com/v2/activity/sign_in_list", authHeaders(token), {});
+  const signResp = await postRetry("https://member.aliyundrive.com/v2/activity/sign_in_list", authHeaders(token), {});
   const signData = signResp.data || {};
   if (signData.message || !signData.result) {
     console.log("[aliyunpan] sign_in_list resp HTTP " + signResp.statusCode + " " + signResp.raw.slice(0, 300));
-    notify("阿里云盘签到", "签到失败", signData.message || ("HTTP " + signResp.statusCode));
+    notify("阿里云盘签到", "签到失败", signResp.statusCode === 0 ? "网络异常，20:05 将自动重试" : (signData.message || ("HTTP " + signResp.statusCode)));
     $done();
     return;
   }
   const r = signData.result;
-  const signInCount = r.signInCount;
-  const info = (r.signInInfos || []).find((e) => Number(e.day) === Number(signInCount)) || {};
+  const signInCount = Number(r.signInCount);
+  if (!isFinite(signInCount) || signInCount <= 0) {
+    console.log("[aliyunpan] signInCount abnormal: " + JSON.stringify(r).slice(0, 300));
+    notify("阿里云盘签到", "签到失败", "签到天数异常，20:05 将自动重试");
+    $done();
+    return;
+  }
+  const infos = r.signInInfos || [];
+  const info = infos.find((e) => Number(e.day) === signInCount) || infos[signInCount - 1] || {};
   const rewards = info.rewards || [];
+  console.log("[aliyunpan] rewards: " + JSON.stringify(rewards).slice(0, 500));
   lines.push("签到：第 " + signInCount + " 天" + (r.isSignIn ? "（今日新签）" : "（今日已签）"));
   if (rewards[0]) lines.push("签到奖励：" + rewards[0].name);
   if (rewards[1]) lines.push("备份奖励：" + rewards[1].name);
@@ -187,18 +219,28 @@ async function runTask() {
   const signClaim = await claimReward(token, "https://member.aliyundrive.com/v1/activity/sign_in_reward?_rx-s=mobile", signInCount, "sign");
   lines.push("领取签到奖励：" + (signClaim.ok ? "成功 " + signClaim.text : "失败 " + signClaim.text));
 
-  // 领取备份奖励
-  await sleep(randInt(1000, 3000));
-  const backClaim = await claimReward(token, "https://member.aliyundrive.com/v2/activity/sign_in_task_reward?_rx-s=mobile", signInCount, "backup");
-  lines.push("领取备份奖励：" + (backClaim.ok ? "成功 " + backClaim.text : "失败 " + backClaim.text));
+  // 领取备份奖励（没有备份奖励、或备份任务未完成时跳过，不连带 guard 永不写入）
+  let backClaim = { ok: true, text: "无备份奖励，跳过" };
+  const backReward = rewards[1];
+  if (backReward) {
+    const st = String(backReward.status || backReward.rewardStatus || backReward.state || "");
+    if (st && !/finish|complete|done|available|can|2|3/i.test(st)) {
+      backClaim = { ok: true, text: "备份任务未完成，跳过" };
+      lines.push("领取备份奖励：" + backClaim.text);
+    } else {
+      await sleep(randInt(1000, 3000));
+      backClaim = await claimReward(token, "https://member.aliyundrive.com/v2/activity/sign_in_task_reward?_rx-s=mobile", signInCount, "backup");
+      lines.push("领取备份奖励：" + (backClaim.ok ? "成功 " + backClaim.text : "失败 " + backClaim.text));
+    }
+  }
 
   // 周五会员日
   if (new Date().getDay() === 5) {
     await sleep(randInt(1000, 3000));
-    const vipResp = await post("https://member.aliyundrive.com/v2/activity/vip_day_reward", authHeaders(token), {});
+    const vipResp = await post("https://member.aliyundrive.com/v2/activity/vip_day_reward?_rx-s=mobile", authHeaders(token), {});
     const vd = vipResp.data || {};
-    if (!vd.message) lines.push("周五会员日：领取成功");
-    else if (!/并非会员|不是会员/.test(vd.message)) lines.push("周五会员日：" + vd.message);
+    if (vipResp.statusCode === 200 && vipResp.data && !vd.message) lines.push("周五会员日：领取成功");
+    else if (vd.message && !/并非会员|不是会员/.test(vd.message)) lines.push("周五会员日：" + vd.message);
   }
 
   // 补签卡（只领已完成的）
@@ -213,23 +255,26 @@ async function runTask() {
       taskId: finished.taskId
     });
     const cd = claimResp.data || {};
-    lines.push("补签卡：" + (cd.message || "成功领取 1 张"));
+    if (claimResp.statusCode === 200 && claimResp.data && !cd.message) lines.push("补签卡：成功领取 1 张");
+    else lines.push("补签卡：" + (cd.message || ("HTTP " + claimResp.statusCode)));
   }
 
-  // 好运瓶（签到页版：按奖励里的 goodsId 领取）
-  const goodsIds = rewards.map((x) => x && (x.goodsId || x.goods_id)).filter(Boolean);
-  if (goodsIds.length > 0) {
+  // 好运瓶（签到页版：按名称/类型选瓶子奖励的 goodsId，不盲取第一个）
+  const bottleReward = rewards.find((x) => x && (x.goodsId || x.goods_id) && /瓶|bottle/i.test(String(x.name || "") + " " + String(x.type || x.rewardType || "")));
+  if (bottleReward) {
     await sleep(randInt(1000, 3000));
     const now = new Date();
     const month = "" + now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0");
     const lbResp = await post("https://member.aliyundrive.com/v2/activity/sign_in_luckyBottle?_rx-s=mobile", authHeaders(token), {
       month: month,
       signInDay: signInCount,
-      goodsId: goodsIds[0]
+      goodsId: bottleReward.goodsId || bottleReward.goods_id
     });
     const lbd = lbResp.data || {};
     console.log("[aliyunpan] luckyBottle resp HTTP " + lbResp.statusCode + " " + lbResp.raw.slice(0, 200));
-    if (!lbd.message) lines.push("好运瓶：领取成功");
+    if (lbResp.statusCode === 200 && lbResp.data && !lbd.message) lines.push("好运瓶：领取成功");
+  } else if (rewards.some((x) => x && (x.goodsId || x.goods_id))) {
+    console.log("[aliyunpan] rewards have goodsId but none looks like bottle, skip luckyBottle");
   }
 
   // 好运瓶（瓶子页版）
