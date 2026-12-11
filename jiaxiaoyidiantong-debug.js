@@ -31,5 +31,13 @@
     info = "(non-json, " + body.length + " chars)";
   }
   console.log("[jxydt-debug] " + $response.statusCode + " " + host + path + " " + info);
+  // rights/checkRights 额外打第一项完整字段（看 enable/status 的真实形状）
+  if (path.indexOf("/rights/checkRights") >= 0) {
+    try {
+      var r0 = JSON.parse(body).result.rights;
+      var first = Array.isArray(r0) ? r0[0] : r0[Object.keys(r0)[0]];
+      console.log("[jxydt-debug] rights[0]=" + JSON.stringify(first).slice(0, 600));
+    } catch (e) { console.log("[jxydt-debug] rights parse fail"); }
+  }
   $done({});
 })();
