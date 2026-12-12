@@ -151,7 +151,12 @@ async function passPow(base, cookie) {
     if (!page || !page.body) return { cookie: cookie, ok: false };
     cookie = mergeCookie(cookie, collectSetCookies(page.headers));
     const m = page.body.match(/powChallengeId="([0-9a-f]+)"/);
-    if (!m) return { cookie: cookie, ok: true }; // 无 PoW 页，已通过
+    if (!m) {
+      // 安全验证页却抓不到 challenge id = 流程变了，不能误判已通过；
+      // Loading/SPA 外壳页无 PoW 才是已通过
+      if (/浏览器安全验证|安全验证/.test(page.body)) return { cookie: cookie, ok: false };
+      return { cookie: cookie, ok: true };
+    }
     const cid = m[1];
     const ch = await httpReq(base + "/res/pow", "GET", cookie, null, { "X-Pow-Id": cid });
     if (!ch || !ch.body) return { cookie: cookie, ok: false };
@@ -166,7 +171,6 @@ async function passPow(base, cookie) {
       { "Content-Type": "application/x-www-form-urlencoded" });
     if (!sub) return { cookie: cookie, ok: false };
     cookie = mergeCookie(cookie, collectSetCookies(sub.headers));
-    saveCookie(cookie);
     let ok = false;
     try { ok = JSON.parse(sub.body).success === true; } catch (e) { /* ignore */ }
     console.log("观影登录：PoW 提交" + (ok ? "成功" : "失败"));
@@ -186,14 +190,22 @@ async function doLogin(base, cookie, username, password) {
     "&password=" + encodeURIComponent(password);
   const r = await httpReq(base + "/user/login", "POST", cookie, body, {
     "Content-Type": "application/x-www-form-urlencoded",
-    "Referer": base + "/user/login"
+    "Referer": base + "/user/login",
+    // 站点按 AJAX 请求返回 JSON；缺这两个头时会回 SPA 的 Loading 外壳页
+    "X-Requested-With": "XMLHttpRequest",
+    "Accept": "application/json, text/javascript, */*; q=0.01"
   });
   if (!r) return { cookie: cookie, status: "network" };
   cookie = mergeCookie(cookie, collectSetCookies(r.headers));
-  saveCookie(cookie);
   let j = null;
   try { j = JSON.parse(r.body); } catch (e) { /* ignore */ }
-  if (!j) return { cookie: cookie, status: "unknown", text: String(r.body || "").slice(0, 120) };
+  if (!j) {
+    const text = String(r.body || "");
+    if (/<title>Loading\.\.\.<\/title>|_BT\.M\.HTML|<!DOCTYPE html>/i.test(text)) {
+      return { cookie: cookie, status: "loading", text: "登录返回Loading页" };
+    }
+    return { cookie: cookie, status: "unknown", text: text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "空响应" };
+  }
   if (j.code == 200) return { cookie: cookie, status: "ok" };
   if (j.captcha && j.captcha != 2) return { cookie: cookie, status: "captcha", text: j.msg || "" };
   return { cookie: cookie, status: "fail", text: j.msg || ("code=" + j.code) };
@@ -242,9 +254,9 @@ async function runTask() {
 
   const username = $prefs.valueForKey(USER_KEY);
   const password = $prefs.valueForKey(PASS_KEY);
-  let cookie = $prefs.valueForKey(COOKIE_KEY) || "";
+  const baseCookie = $prefs.valueForKey(COOKIE_KEY) || "";
   let lastError = "";
-  const captchaDomains = [];
+  const captchaDomains = []; // {domain, cookie}，cookie 按域名隔离不串站
 
   const tryDomains = async (domains) => {
     let firstTry = true;
@@ -253,6 +265,8 @@ async function runTask() {
       if (!firstTry) await sleep(3000 + Math.floor(Math.random() * 5000));
       firstTry = false;
       const base = "https://" + domain;
+      // 每个域名从同一份初始 Cookie 起步，本站新发的 Cookie 不带到下一个镜像站
+      let cookie = baseCookie;
       console.log("观影登录：尝试域名 " + domain);
       const pow = await passPow(base, cookie);
       cookie = pow.cookie;
@@ -262,15 +276,27 @@ async function runTask() {
         const login = await doLogin(base, cookie, username, password);
         cookie = login.cookie;
         if (login.status === "ok") {
+          saveCookie(cookie);
           await sleep(2000 + Math.floor(Math.random() * 4000)); // 登录后停顿再进邀请页
           await httpReq(base + "/user/invite", "GET", cookie); // 访问邀请页登记活跃
           $prefs.setValueForKey(today, LAST_KEY);
           notify("观影登录", "成功", "今日已登录（" + domain + "）");
           return true;
         }
+        if (login.status === "loading") {
+          // 回 Loading 外壳页不等于没登录：可能已发会话 Cookie，查邀请页确认
+          if (await sessionAlive(base, cookie)) {
+            saveCookie(cookie);
+            $prefs.setValueForKey(today, LAST_KEY);
+            notify("观影登录", "成功", "今日已登录（" + domain + "，Loading页后会话有效）");
+            return true;
+          }
+          lastError = domain + " 登录返回Loading页且会话未生效";
+          continue;
+        }
         if (login.status === "captcha") {
           // 验证码常是单域名触发：先记下，继续试其余域名，全部失败后再保活
-          captchaDomains.push(domain);
+          captchaDomains.push({ domain: domain, cookie: cookie });
           lastError = domain + " 触发验证码";
           continue;
         }
@@ -284,6 +310,7 @@ async function runTask() {
 
       // 未填账号密码：只靠已抓 Cookie 保活
       if (await sessionAlive(base, cookie)) {
+        saveCookie(cookie);
         $prefs.setValueForKey(today, LAST_KEY);
         notify("观影登录", "会话保活", "今日会话有效（" + domain + "）");
         return true;
@@ -296,10 +323,11 @@ async function runTask() {
   if (await tryDomains(DOMAINS)) { $done(); return; }
 
   // 全部域名都触发验证码时，用已有会话保活兜底
-  for (const domain of captchaDomains) {
-    if (await sessionAlive("https://" + domain, cookie)) {
+  for (const item of captchaDomains) {
+    if (await sessionAlive("https://" + item.domain, item.cookie)) {
+      saveCookie(item.cookie);
       $prefs.setValueForKey(today, LAST_KEY);
-      notify("观影登录", "会话保活", "各域名登录均被验证码拦截，已用现有会话保持登录（" + domain + "）");
+      notify("观影登录", "会话保活", "各域名登录均被验证码拦截，已用现有会话保持登录（" + item.domain + "）");
       $done();
       return;
     }
