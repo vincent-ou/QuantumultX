@@ -450,7 +450,7 @@ if (a.ts && Math.floor((Date.now() - a.ts) / 86400000) > 25) {
 lines.push("⚠️ " + (a.name || "账号") + " 的 Cookie 已超过 25 天，建议打开 App 刷新抓取");
 }
 });
-notify("什么值得买签到", failCount? "⚠️ 完成 " + okCount + "，待处理 " + failCount: "✅ 全部完成", lines.join("\n"));
+notify("什么值得买签到", failCount? "什么值得买 ⚠️ 完成 " + okCount + "，待处理 " + failCount: "什么值得买 ✅ 签到完成", lines.join("\n"));
 } else {
 log("全部账号今日已完成，静默结束");
 }
