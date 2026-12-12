@@ -125,30 +125,23 @@ function collectSetCookies(headers) {
 }
 
 async function loginWithPassword(username, password) {
-  // WordPress 标准登录：先 GET 登录页拿 test cookie，再 POST 账号密码
-  const loginUrl = BASE + "/wp-login.php";
-  const page = await httpGet(loginUrl, "wordpress_test_cookie=WP%20Cookie%20check");
-  let cookie = "wordpress_test_cookie=WP%20Cookie%20check";
-  if (page) {
-    const set = collectSetCookies(page.headers);
-    if (set) cookie = set + "; " + cookie;
-  }
+  // 自定义登录（2026-12-12 抓包实测）：POST admin-ajax.php action=user_login
+  const loginUrl = BASE + "/wp-admin/admin-ajax.php";
   // 真人要填账号密码，提交登录前留打字间隔
   await sleep(2000 + Math.floor(Math.random() * 3000));
-  const body = "log=" + encodeURIComponent(username) +
-    "&pwd=" + encodeURIComponent(password) +
-    "&wp-submit=" + encodeURIComponent("登录") +
-    "&redirect_to=" + encodeURIComponent(BASE + "/user") +
-    "&testcookie=1";
+  const body = "action=user_login" +
+    "&username=" + encodeURIComponent(username) +
+    "&password=" + encodeURIComponent(password) +
+    "&rememberme=1";
   const r = await new Promise((resolve) => {
     $task.fetch({
       url: loginUrl,
       method: "POST",
       headers: {
-        "Cookie": cookie,
-        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
         "User-Agent": UA,
-        "Referer": loginUrl
+        "Referer": BASE + "/user",
+        "X-Requested-With": "XMLHttpRequest"
       },
       body: body,
       opts: { redirection: false }
