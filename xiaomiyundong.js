@@ -10,7 +10,7 @@
 - 递增模式：按当天已过时间线性涨步数（06:30→22:30），多次运行自然递增
 - 令牌缓存：login_token/app_token 复用，失效才重新登录，减少风控
 - 每账号独立随机设备 ID（持久化），不再共用写死指纹
-- 随机延迟 1–30 分钟、账号间随机间隔；账号密码只填本地 BoxJS
+- 随机延迟 0.5–5 分钟（每天跑 5 次，延迟不宜长）、账号间随机间隔；账号密码只填本地 BoxJS
 
 [task_local]
 # 小米运动刷步（递增模式建议每天多次运行）
@@ -334,7 +334,7 @@ function currentSteps(target, mode) {
   const mode = pref("xiaomiyundong_mode") || "increment";
   const delayOn = String(pref("xiaomiyundong_delay")) !== "false";
   if (delayOn) {
-    const d = randInt(60, 1800);
+    const d = randInt(30, 300);
     console.log("[xiaomiyundong] 随机延迟 " + Math.round(d / 60) + " 分钟");
     await sleep(d * 1000);
   }
