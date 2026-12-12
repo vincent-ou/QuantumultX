@@ -257,7 +257,7 @@
         },
         {
           "id": "xiaomiyundong_delay",
-          "name": "随机延迟 1~30 分钟",
+          "name": "随机延迟 0.5~5 分钟",
           "val": "true",
           "type": "boolean",
           "placeholder": "true",
