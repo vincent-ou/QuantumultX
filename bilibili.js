@@ -16,7 +16,8 @@ const PREF = {
   delay: "bilibili_delay",
   coinOn: "bilibili_coin_on",
   coinNum: "bilibili_coin_num",
-  silverOn: "bilibili_silver_on"
+  silverOn: "bilibili_silver_on",
+  gaia: "bilibili_gaia_enrolled"
 };
 const DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
@@ -53,6 +54,10 @@ function capture() {
       if (!cookieField(cookie, f) && cookieField(old, f)) cookie += "; " + f + "=" + cookieField(old, f);
     }
     if (old !== cookie) {
+      // buvid3 变了 = 换了设备指纹，旧 gaia 档案不适用，清标记下次重新上报
+      if (cookieField(old, "buvid3") && cookieField(old, "buvid3") !== cookieField(cookie, "buvid3")) {
+        prefSet(PREF.gaia, "");
+      }
       prefSet(PREF.cookie, cookie);
       if (ua) prefSet(PREF.ua, ua);
       notify("Cookie 已抓到", old ? "Cookie 已更新，每日任务继续有效" : "每日任务已就绪，10:05 首次运行");
@@ -108,9 +113,12 @@ function genDeviceUuid() {
   const h = () => hex() + hex();
   return (h() + hex().slice(0,1)) + "-" + hex() + "-" + hex() + hex().slice(0,1) + "-" + hex() + "-" + h() + hex() + randInt(100000, 999999) + "infoc";
 }
-async function ensureGaiaEnrolled() {
-  if (cookieField(COOKIE, "buvid3") && cookieField(COOKIE, "_uuid")) return true;
-  if (!cookieField(COOKIE, "buvid3")) { if (!await ensureBuvid(false)) return false; }
+async function ensureGaiaEnrolled(force) {
+  // 不能用 Cookie 里有没有 buvid3/_uuid 判断：Safari 抓的 Cookie 自带这两项，
+  // 但该 buvid 未必有 gaia 档案。用独立标记，未标记就强制上报一次（保留现有 buvid3/_uuid 不换）。
+  if (!force && prefGet(PREF.gaia) === "true") { log("gaia 已上报过，跳过"); return true; }
+  log(force ? "gaia 强制再上报一次" : "gaia 未上报，开始上报设备档案");
+  if (!cookieField(COOKIE, "buvid3")) { if (!await ensureBuvid(false)) { log("gaia 上报失败：buvid 取不到"); return false; } }
   let uuid = cookieField(COOKIE, "_uuid") || genDeviceUuid();
   let payload;
   try {
@@ -131,10 +139,11 @@ async function ensureGaiaEnrolled() {
     { "Cookie": parts.join("; "), "User-Agent": GAIA_UA, "Content-Type": "application/json" });
   if (r && r.json && r.json.code === 0) {
     if (!cookieField(COOKIE, "_uuid")) { COOKIE += "; _uuid=" + uuid; prefSet(PREF.cookie, COOKIE); }
+    prefSet(PREF.gaia, "true");
     log("gaia 设备档案已上报激活");
     return true;
   }
-  log("gaia 上报未成功" + (r && r.json ? "（" + r.json.code + "）" : ""));
+  log("gaia 上报失败" + (r && r.json ? "（" + r.json.code + "）" : "（无响应）"));
   return false;
 }
 
@@ -226,8 +235,8 @@ async function doShare(v) {
     if (r.json.code !== -403) return r;
     log("分享 -403，换签名方式重试（" + (i + 1) + "/" + attempts.length + "）");
   }
-  // 全 -403：补 gaia 档案上报后重试（绝不换 buvid，换了档案就没了）
-  if (r && r.json && r.json.code === -403 && await ensureGaiaEnrolled()) {
+  // 全 -403：强制再上报一次 gaia 档案后重试（标记已存在也上报；绝不换 buvid，换了档案就没了）
+  if (r && r.json && r.json.code === -403 && await ensureGaiaEnrolled(true)) {
     await humanGap();
     r = await req("POST", base, form(bodyParams));
   }
