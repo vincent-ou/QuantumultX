@@ -1,0 +1,6 @@
+# B站调试 — 规则（配合 bilibili-debug.js 使用）
+
+^https://(app|api)\.bilibili\.com/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili-debug.js
+
+[mitm]
+hostname = app.bilibili.com, api.bilibili.com
