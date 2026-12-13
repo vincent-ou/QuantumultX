@@ -1,13 +1,13 @@
 /* B站每日任务 — 登录/观看/分享/投币/银瓜子自动完成（网页 Cookie 路线，随机延迟防封）
-   清理整理：Muse — 以 ClydeTime 底本改造：去充电、分享投币走网页接口、补 -412/-352 退避、单账号
+   清理整理：Muse — 以 ClydeTime 底本改造：去充电、分享投币走网页接口、分享带 WBI 签名、补 -412/-352 退避、单账号
    原作者：ClydeTime
    适配版本：未注明
    [rewrite_local]
-   ^https://app\.bilibili\.com/x/(resource/fingerprint|v2/account/myinfo) url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js
+   ^https://api\.bilibili\.com/x/(member/web/exp/reward|web-interface/nav) url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js
    [task_local]
    5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js, tag=B站每日任务, enabled=true, img-url=https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png
    [mitm]
-   hostname = app.bilibili.com
+   hostname = api.bilibili.com
 */
 const PREF = {
   cookie: "bilibili_cookie",
@@ -93,6 +93,104 @@ async function ensureBuvid(force) {
   prefSet(PREF.cookie, COOKIE);
   log("buvid 指纹已补齐");
   return true;
+}
+
+// ---------- WBI 签名（share/add 缺签名返回 -403） ----------
+// 纯 JS MD5（QX 无 crypto），标准 RFC 1321 算法
+function md5hex(input) {
+  const S = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+             5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+             4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+             6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+  const K = [];
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+  // UTF-8 编码
+  const bytes = [];
+  const str = unescape(encodeURIComponent(String(input)));
+  for (let i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i) & 0xff);
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  for (let i = 0; i < 8; i++) bytes.push(Math.floor(bitLen / Math.pow(2, 8 * i)) & 0xff);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const rotl = (x, c) => ((x << c) | (x >>> (32 - c))) >>> 0;
+  for (let off = 0; off < bytes.length; off += 64) {
+    const M = [];
+    for (let i = 0; i < 16; i++) {
+      M[i] = (bytes[off + i * 4] | (bytes[off + i * 4 + 1] << 8) |
+              (bytes[off + i * 4 + 2] << 16) | (bytes[off + i * 4 + 3] << 24)) >>> 0;
+    }
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + M[g]) >>> 0;
+      A = D; D = C; C = B;
+      B = (B + rotl(F, S[i])) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  return [a0, b0, c0, d0].map((n) => {
+    let out = "";
+    for (let i = 0; i < 4; i++) out += ("0" + ((n >>> (8 * i)) & 0xff).toString(16)).slice(-2);
+    return out;
+  }).join("");
+}
+const MIXIN_KEY_ENC_TAB = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52];
+function wbiKeyFromUrl(url) {
+  const m = String(url || "").match(/\/([^\/]+)\.[a-zA-Z]+(?:\?.*)?$/);
+  return m ? m[1] : "";
+}
+function wbiMixinKey(imgUrl, subUrl) {
+  const orig = wbiKeyFromUrl(imgUrl) + wbiKeyFromUrl(subUrl);
+  if (orig.length < 64) return "";
+  return MIXIN_KEY_ENC_TAB.map((i) => orig[i]).join("").slice(0, 32);
+}
+function wbiSignQuery(params, mixinKey) {
+  const p = Object.assign({}, params, { wts: Math.floor(Date.now() / 1000) });
+  const query = Object.keys(p).sort().map((k) =>
+    encodeURIComponent(k) + "=" + encodeURIComponent(String(p[k]).replace(/[!'()*]/g, ""))
+  ).join("&");
+  return query + "&w_rid=" + md5hex(query + mixinKey);
+}
+let WBI_MIXIN = "";
+async function getWbiMixin() {
+  if (WBI_MIXIN) return WBI_MIXIN;
+  const nav = await getNav();
+  if (nav && nav.wbi_img) WBI_MIXIN = wbiMixinKey(nav.wbi_img.img_url, nav.wbi_img.sub_url);
+  return WBI_MIXIN;
+}
+async function doShare(v) {
+  const base = "https://api.bilibili.com/x/web-interface/share/add";
+  const bodyParams = { aid: v.aid, csrf: CSRF };
+  const mixin = await getWbiMixin();
+  const attempts = [];
+  if (mixin) {
+    // 1) WBI 签名放查询串（aid/csrf/wts 参与签名），body 带 aid/csrf
+    attempts.push(() => req("POST", base + "?" + wbiSignQuery(bodyParams, mixin), form(bodyParams)));
+    // 2) WBI 签名放 body
+    attempts.push(() => req("POST", base, wbiSignQuery(bodyParams, mixin)));
+  }
+  // 3) 无签名兜底（旧路线）
+  attempts.push(() => req("POST", base, form(bodyParams)));
+  let r = null;
+  for (let i = 0; i < attempts.length; i++) {
+    if (i > 0) await humanGap();
+    r = await attempts[i]();
+    if (!r || !r.json) continue;
+    if (r.json.code === 0 || isRisk(r.json.code)) return r;
+    if (r.json.code !== -403) return r;
+    log("分享 -403，换签名方式重试（" + (i + 1) + "/" + attempts.length + "）");
+  }
+  // 全 -403：换新 buvid 指纹再签一次
+  if (r && r.json && r.json.code === -403 && mixin && await ensureBuvid(true)) {
+    await humanGap();
+    r = await req("POST", base + "?" + wbiSignQuery(bodyParams, mixin), form(bodyParams));
+  }
+  return r;
 }
 
 // ---------- 任务 ----------
@@ -184,18 +282,10 @@ async function main() {
     else lines.push("观看失败" + (r && r.json ? "（" + r.json.code + "）" : ""));
   }
 
-  // 分享（网页路线）
+  // 分享（网页路线 + WBI 签名）
   if (!risk && !st.share) {
     await humanGap();
-    let r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add", form({ aid: v.aid, csrf: CSRF }));
-    if (r && r.json && r.json.code === -403) {
-      // 缺/旧 buvid 指纹：换新指纹重试一次
-      log("分享 -403，换 buvid 指纹重试");
-      if (await ensureBuvid(true)) {
-        await humanGap();
-        r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add", form({ aid: v.aid, csrf: CSRF }));
-      }
-    }
+    const r = await doShare(v);
     if (r && r.json && isRisk(r.json.code)) risk = true;
     else if (r && r.json && r.json.code === 0) lines.push("分享 ✓");
     else lines.push("分享失败" + (r && r.json ? "（" + r.json.code + "）" : ""));
