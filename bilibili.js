@@ -49,9 +49,16 @@ function capture() {
   }
   if (cookie && /SESSDATA=/.test(cookie) && /bili_jct=/.test(cookie)) {
     const old = prefGet(PREF.cookie);
-    // 保留已激活的设备指纹字段，避免重抓覆盖掉 gaia 档案绑定
+    // 保留已激活的设备指纹字段，避免重抓覆盖掉 gaia 档案绑定；
+    // gaia 已上报时已上报的 buvid3/buvid4/_uuid 优先于 Safari 自带的（后者上报会被判 130212）
+    const enrolled = prefGet(PREF.gaia) === "true";
     for (const f of ["buvid3", "buvid4", "b_nut", "_uuid"]) {
-      if (!cookieField(cookie, f) && cookieField(old, f)) cookie += "; " + f + "=" + cookieField(old, f);
+      const oldV = cookieField(old, f);
+      if (!oldV) continue;
+      if (enrolled && f !== "b_nut") {
+        cookie = cookie.replace(new RegExp("(?:^|;\\s*)" + f + "=[^;]*"), "").replace(/^;\s*/, "");
+        cookie += "; " + f + "=" + oldV;
+      } else if (!cookieField(cookie, f)) cookie += "; " + f + "=" + oldV;
     }
     if (old !== cookie) {
       // buvid3 变了 = 换了设备指纹，旧 gaia 档案不适用，清标记下次重新上报
@@ -76,7 +83,7 @@ function req(method, url, body, extraHeaders) {
     "Origin": "https://www.bilibili.com",
     "Accept-Language": "zh-CN,zh;q=0.9"
   }, extraHeaders || {});
-  if (method === "POST") headers["Content-Type"] = "application/x-www-form-urlencoded";
+  if (method === "POST" && !headers["Content-Type"]) headers["Content-Type"] = "application/x-www-form-urlencoded";
   const opts = { url: url, method: method, headers: headers };
   if (body) opts.body = body;
   return $task.fetch(opts).then((resp) => {
@@ -114,12 +121,13 @@ function genDeviceUuid() {
   return (h() + hex().slice(0,1)) + "-" + hex() + "-" + hex() + hex().slice(0,1) + "-" + hex() + "-" + h() + hex() + randInt(100000, 999999) + "infoc";
 }
 async function ensureGaiaEnrolled(force) {
-  // 不能用 Cookie 里有没有 buvid3/_uuid 判断：Safari 抓的 Cookie 自带这两项，
-  // 但该 buvid 未必有 gaia 档案。用独立标记，未标记就强制上报一次（保留现有 buvid3/_uuid 不换）。
+  // 上游（BiliBiliToolPro）只给 spi 新生成的 buvid3 + 新 _uuid 上报建档；
+  // 拿浏览器已有的 buvid3/_uuid 去报会被判 130212（真机实测）。所以未建档/强制时
+  // 一律换新 buvid + 新 _uuid 上报，成功后这套指纹存回 Cookie 供分享使用。
   if (!force && prefGet(PREF.gaia) === "true") { log("gaia 已上报过，跳过"); return true; }
-  log(force ? "gaia 强制再上报一次" : "gaia 未上报，开始上报设备档案");
-  if (!cookieField(COOKIE, "buvid3")) { if (!await ensureBuvid(false)) { log("gaia 上报失败：buvid 取不到"); return false; } }
-  let uuid = cookieField(COOKIE, "_uuid") || genDeviceUuid();
+  log(force ? "gaia 强制换新指纹再上报" : "gaia 未上报，换新指纹上报设备档案");
+  if (!await ensureBuvid(true)) { log("gaia 上报失败：buvid 取不到"); return false; }
+  const uuid = genDeviceUuid();
   let payload;
   try {
     const p = JSON.parse(GAIA_PAYLOAD_TEMPLATE);
@@ -127,6 +135,22 @@ async function ensureGaiaEnrolled(force) {
     p["03bf"] = "https%3A%2F%2Fwww.bilibili.com%2F";
     p["39c8"] = "333.1007.fp.risk";
     p["df35"] = uuid;
+    // 上游同款扰动：屏幕档位 + canvas 尾部随机，避免多设备指纹完全一致
+    const fp = p["3c43"];
+    const screens = [[1920,1080,1048],[1600,900,868],[1536,864,832],[1440,900,868],[2560,1440,1408]];
+    const s = screens[randInt(0, screens.length - 1)];
+    fp["748e"] = [s[0], s[1]];
+    fp["d61f"] = [s[0], s[2]];
+    const perturb = (v) => {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      const chars = String(v).split("");
+      for (let i = Math.max(0, chars.length - 16); i < chars.length; i++) {
+        if (chars[i] !== "=") chars[i] = alphabet[randInt(0, alphabet.length - 1)];
+      }
+      return chars.join("");
+    };
+    fp["13ab"] = perturb(fp["13ab"]);
+    fp["bfe9"] = perturb(fp["bfe9"]);
     payload = JSON.stringify(p);
   } catch (e) { return false; }
   const parts = [];
@@ -136,14 +160,15 @@ async function ensureGaiaEnrolled(force) {
   parts.push("_uuid=" + uuid);
   const r = await req("POST", "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi",
     JSON.stringify({ payload: payload }),
-    { "Cookie": parts.join("; "), "User-Agent": GAIA_UA, "Content-Type": "application/json" });
+    { "Cookie": parts.join("; "), "User-Agent": GAIA_UA, "Content-Type": "application/json; charset=utf-8" });
   if (r && r.json && r.json.code === 0) {
-    if (!cookieField(COOKIE, "_uuid")) { COOKIE += "; _uuid=" + uuid; prefSet(PREF.cookie, COOKIE); }
+    COOKIE = COOKIE.replace(/;\s*_uuid=[^;]*/g, "") + "; _uuid=" + uuid;
+    prefSet(PREF.cookie, COOKIE);
     prefSet(PREF.gaia, "true");
     log("gaia 设备档案已上报激活");
     return true;
   }
-  log("gaia 上报失败" + (r && r.json ? "（" + r.json.code + "）" : "（无响应）"));
+  log("gaia 上报失败" + (r && r.json ? "（" + r.json.code + (r.json.message ? " " + r.json.message : "") + "）" : "（无响应）"));
   return false;
 }
 
