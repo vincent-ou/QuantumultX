@@ -76,6 +76,7 @@ function parseSignResult(body) {
     return { ok: true, text: msg + "，+" + (j.coin || "?") + " 积分，总计 " + (j.total ?? "?") };
   }
   if (/已签到|已经签到|今日已签/.test(msg)) return { ok: true, text: "今日已签到（" + msg + "）" };
+  if (/请登录|未登录|登录后/.test(msg)) return { ok: false, authOrNonce: true, text: msg };
   return { ok: false, text: msg || ("status=" + j.status) };
 }
 
