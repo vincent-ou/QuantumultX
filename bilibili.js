@@ -242,14 +242,18 @@ async function getWbiMixin() {
 }
 async function doShare(v) {
   const base = "https://api.bilibili.com/x/web-interface/share/add";
-  const bodyParams = { aid: v.aid, csrf: CSRF, eab_x: "1", ramval: String(randInt(3, 19)), source: "web_normal", ga: "1" };
+  // 真请求形状（Ou Safari 桌面版 2026-12-13 抓包）：查询串带 locale/device 两参数，
+  // body 顺序 aid/eab_x=2/ramval=0/source/ga/csrf
+  const localeQuery = "x-bili-locale-json=" + encodeURIComponent(JSON.stringify({ c_locale: { language: "zh", script: "Hans" }, always_translate: false })) +
+    "&x-bili-device-req-json=" + encodeURIComponent(JSON.stringify({ platform: "web", device: "pc", spmid: "333.788", mobi_app: "web_cn" }));
+  const bodyParams = { aid: v.aid, eab_x: "2", ramval: "0", source: "web_normal", ga: "1", csrf: CSRF };
   const mixin = await getWbiMixin();
   const attempts = [];
-  // 1) 现行实现（BiliBiliToolPro）同款：无 WBI，带 eab_x/ramval/source/ga，靠 gaia 档案过风控
-  attempts.push(() => req("POST", base, form(bodyParams)));
+  // 1) 真请求同款：无 WBI，locale/device 查询串 + eab_x=2/ramval=0，靠 gaia 档案过风控
+  attempts.push(() => req("POST", base + "?" + localeQuery, form(bodyParams)));
   if (mixin) {
-    attempts.push(() => req("POST", base + "?" + wbiSignQuery(bodyParams, mixin), form(bodyParams)));
-    attempts.push(() => req("POST", base, wbiSignQuery(bodyParams, mixin)));
+    attempts.push(() => req("POST", base + "?" + localeQuery + "&" + wbiSignQuery(bodyParams, mixin), form(bodyParams)));
+    attempts.push(() => req("POST", base + "?" + localeQuery, wbiSignQuery(bodyParams, mixin)));
   }
   let r = null;
   for (let i = 0; i < attempts.length; i++) {
@@ -263,7 +267,7 @@ async function doShare(v) {
   // 全 -403：强制再上报一次 gaia 档案后重试（标记已存在也上报；绝不换 buvid，换了档案就没了）
   if (r && r.json && r.json.code === -403 && await ensureGaiaEnrolled(true)) {
     await humanGap();
-    r = await req("POST", base, form(bodyParams));
+    r = await req("POST", base + "?" + localeQuery, form(bodyParams));
   }
   return r;
 }
