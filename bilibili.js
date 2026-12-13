@@ -64,7 +64,8 @@ function req(method, url, body) {
     "Cookie": COOKIE,
     "User-Agent": UA,
     "Referer": "https://www.bilibili.com/",
-    "Origin": "https://www.bilibili.com"
+    "Origin": "https://www.bilibili.com",
+    "Accept-Language": "zh-CN,zh;q=0.9"
   };
   if (method === "POST") headers["Content-Type"] = "application/x-www-form-urlencoded";
   const opts = { url: url, method: method, headers: headers };
@@ -77,6 +78,21 @@ function req(method, url, body) {
 }
 function form(obj) {
   return Object.keys(obj).map((k) => k + "=" + encodeURIComponent(obj[k])).join("&");
+}
+
+
+// ---------- buvid 指纹（分享等写接口缺它返回 -403） ----------
+async function ensureBuvid(force) {
+  if (!force && cookieField(COOKIE, "buvid3") && cookieField(COOKIE, "buvid4")) return true;
+  const r = await req("GET", "https://api.bilibili.com/x/frontend/finger/spi");
+  if (!r || !r.json || r.json.code !== 0 || !r.json.data) return false;
+  const b3 = r.json.data.b_3 || "", b4 = r.json.data.b_4 || "";
+  if (!b3) return false;
+  COOKIE = COOKIE.replace(/;\s*buvid3=[^;]*/g, "").replace(/;\s*buvid4=[^;]*/g, "");
+  COOKIE += "; buvid3=" + b3 + (b4 ? "; buvid4=" + b4 : "");
+  prefSet(PREF.cookie, COOKIE);
+  log("buvid 指纹已补齐");
+  return true;
 }
 
 // ---------- 任务 ----------
@@ -130,6 +146,7 @@ async function main() {
   let st = reward.data || {};
   log("状态 login=" + !!st.login + " watch=" + !!st.watch + " share=" + !!st.share + " coins=" + (st.coins || 0));
 
+  await ensureBuvid(false);
   const coinOn = prefGet(PREF.coinOn) === "true";
   const coinTarget = Math.max(0, Math.min(5, parseInt(prefGet(PREF.coinNum) || "1", 10) || 0));
   const silverOn = prefGet(PREF.silverOn) === "true";
@@ -170,7 +187,15 @@ async function main() {
   // 分享（网页路线）
   if (!risk && !st.share) {
     await humanGap();
-    const r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add", form({ aid: v.aid, csrf: CSRF }));
+    let r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add", form({ aid: v.aid, csrf: CSRF }));
+    if (r && r.json && r.json.code === -403) {
+      // 缺/旧 buvid 指纹：换新指纹重试一次
+      log("分享 -403，换 buvid 指纹重试");
+      if (await ensureBuvid(true)) {
+        await humanGap();
+        r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add", form({ aid: v.aid, csrf: CSRF }));
+      }
+    }
     if (r && r.json && isRisk(r.json.code)) risk = true;
     else if (r && r.json && r.json.code === 0) lines.push("分享 ✓");
     else lines.push("分享失败" + (r && r.json ? "（" + r.json.code + "）" : ""));
