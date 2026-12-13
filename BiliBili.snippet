@@ -1,7 +1,7 @@
 # B站每日任务 — 规则（配合 bilibili.js 使用）
-# 说明：打开 B站 App 自动抓 Cookie 存本地；任务行手动添加（远程 snippet 里的 task 不生效）：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js, tag=B站每日任务, enabled=true, img-url=https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png
+# 说明：Safari 打开 bilibili.com 登录后自动抓 Cookie 存本地；任务行手动添加（远程 snippet 里的 task 不生效）：5 10,20 * * * https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js, tag=B站每日任务, enabled=true, img-url=https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png?v=2
 
-^https://app\.bilibili\.com/x/(resource/fingerprint|v2/account/myinfo) url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js
+^https://api\.bilibili\.com/x/(member/web/exp/reward|web-interface/nav) url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/bilibili.js
 
 [mitm]
-hostname = app.bilibili.com
+hostname = api.bilibili.com
