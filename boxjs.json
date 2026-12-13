@@ -318,6 +318,55 @@
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg",
         "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg"
       ]
+    },
+    {
+      "id": "BiliBili",
+      "name": "B站每日任务",
+      "author": "Muse",
+      "repo": "https://github.com/vincent-ou/QuantumultX",
+      "keys": [
+        "bilibili_delay",
+        "bilibili_coin_on",
+        "bilibili_coin_num",
+        "bilibili_silver_on"
+      ],
+      "settings": [
+        {
+          "id": "bilibili_delay",
+          "name": "随机延迟 1~30 分钟",
+          "val": "true",
+          "type": "boolean",
+          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+        },
+        {
+          "id": "bilibili_coin_on",
+          "name": "投币换经验",
+          "val": "false",
+          "type": "boolean",
+          "desc": "默认关。开后每天投币，1枚=+10经验；硬币收入只有登录1枚/天，投多了吃囤币"
+        },
+        {
+          "id": "bilibili_coin_num",
+          "name": "每天投币枚数（0-5）",
+          "val": "1",
+          "type": "text",
+          "desc": "投币开关开时生效，默认1枚（可持续档）"
+        },
+        {
+          "id": "bilibili_silver_on",
+          "name": "银瓜子兑硬币",
+          "val": "false",
+          "type": "boolean",
+          "desc": "默认关。700银瓜子=1硬币，每天限兑1次"
+        }
+      ],
+      "descs_html": [
+        "Cookie 打开 B站 App 自动抓取存本地，不用在这里填。"
+      ],
+      "icons": [
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png",
+        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png"
+      ]
     }
   ],
   "author": "Muse",
