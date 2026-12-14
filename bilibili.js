@@ -297,7 +297,7 @@ async function main() {
   UA = prefGet(PREF.ua) || DEFAULT_UA;
   CSRF = cookieField(COOKIE, "bili_jct");
   if (!COOKIE || !CSRF) {
-    notify("失败", "还没抓到 Cookie，打开 B站 App 一次再试");
+    notify("失败", "还没抓到 Cookie，Safari 打开 bilibili.com 登录一次再试");
     $done();
     return;
   }
@@ -319,7 +319,7 @@ async function main() {
   let reward = await getReward();
   if (!reward) { notify("失败", "查任务状态无响应"); $done(); return; }
   if (isRisk(reward.code)) { notify("失败", "触发风控（" + reward.code + "），今天先停，明天再试"); $done(); return; }
-  if (reward.code === -101) { notify("失败", "Cookie 已失效，打开 B站 App 重新抓一次"); $done(); return; }
+  if (reward.code === -101) { notify("失败", "Cookie 已失效，Safari 打开 bilibili.com 重新登录抓一次"); $done(); return; }
   let st = reward.data || {};
   log("状态 login=" + !!st.login + " watch=" + !!st.watch + " share=" + !!st.share + " coins=" + (st.coins || 0));
 
