@@ -1,6 +1,6 @@
 # RE0调试 — 规则（配合 re0-debug.js 使用）
 
-^https://re0\.me/ url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0-debug.js
+^https://([a-z0-9-]+\.)?re0\.me/ url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0-debug.js
 
 [mitm]
-hostname = re0.me
+hostname = re0.me, *.re0.me
