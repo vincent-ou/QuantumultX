@@ -74,7 +74,7 @@ function handleCapture() {
     const method = ($request.method || "GET").toUpperCase();
     const action = headerGet(headers, "Next-Action");
     const body = $request.body || "";
-    if (method === "POST" && (action || /checkin|签到/i.test(body))) {
+    if (method === "POST") {
       console.log("[re0-capture] action checkin: action=" + String(action).slice(0, 8) + " body=" + body.length + " chars hasCheckin=" + /checkin|签到/i.test(body));
       if (!body) {
         console.log("[re0-capture] WARN action body empty — not stored");
@@ -85,7 +85,7 @@ function handleCapture() {
       $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
       notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
     } else {
-      console.log("[re0-capture] account page seen (rule alive)");
+      console.log("[re0-capture] account page seen (rule alive) method=" + method + " action=" + !!action + " bodyLen=" + body.length);
     }
     $done({}); return;
   }
