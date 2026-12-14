@@ -240,7 +240,7 @@ function buildDataJson(steps, deviceId) {
     slp: { st: Math.floor(Date.now() / 1000), ed: Math.floor(Date.now() / 1000), dp: 0, lt: 0, wk: 0, usrSt: -1440, usrEd: -1440, wc: 0, is: 0, lb: 0, to: 0, dt: 0, rhr: 0, ss: 0 },
     stp: {
       ttl: steps, dis: totalDis, cal: totalCal,
-      wk: Math.round(steps * 0.0022), rn: runStages.length ? Math.round(steps * 0.0027) : 0,
+      wk: stages.filter((x) => x.mode !== 4).reduce((s, x) => s + (x.stop - x.start), 0), rn: runStages.reduce((s, x) => s + (x.stop - x.start), 0),
       runDist: runDist, runCal: runCal, stage: stages
     },
     goal: 8000, tz: "28800"
