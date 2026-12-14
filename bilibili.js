@@ -17,6 +17,7 @@ const PREF = {
   coinOn: "bilibili_coin_on",
   coinNum: "bilibili_coin_num",
   silverOn: "bilibili_silver_on",
+  captureMark: "bilibili_capture_mark",
 };
 const DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
@@ -54,11 +55,15 @@ function capture() {
       const oldV = cookieField(old, f);
       if (oldV && !cookieField(cookie, f)) cookie += "; " + f + "=" + oldV;
     }
-    if (old !== cookie) {
+    const buvid3 = cookieField(cookie, "buvid3");
+    // 抓到的 Cookie 和已存的完全相同时也要给确认标记（否则浏览半天没通知，以为没抓到）；
+    // 用当天日期+buvid3 摘要做标记，同一天同一指纹只通知一次，nav 反复触发不刷屏
+    const mark = todayStr() + ":" + (buvid3 ? md5hex(buvid3) : "none");
+    if (old !== cookie || prefGet(PREF.captureMark) !== mark) {
       prefSet(PREF.cookie, cookie);
       if (ua) prefSet(PREF.ua, ua);
-      const hasBuvid = !!cookieField(cookie, "buvid3");
-      notify("Cookie 已抓到", (old ? "Cookie 已更新" : "每日任务已就绪，10:05 首次运行") + (hasBuvid ? "，设备指纹已固定" : "，但没抓到 buvid3，分享可能 -403，请在 Safari 桌面版多打开几个视频页再试"));
+      prefSet(PREF.captureMark, mark);
+      notify("Cookie 已抓到", (old && old !== cookie ? "Cookie 已更新" : old ? "Cookie 已确认" : "每日任务已就绪，10:05 首次运行") + (buvid3 ? "，设备指纹已固定" : "，但没抓到 buvid3，分享可能 -403，请在 Safari 桌面版多打开几个视频页再试"));
     }
   }
   $done({});
