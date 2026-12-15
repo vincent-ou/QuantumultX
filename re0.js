@@ -15,6 +15,7 @@ RE0 — 每日签到（抓包重放版）
 - OpenAPI 版已弃用（官方仅限公开应用/长期 V 用户），旧代码在仓库历史里
 
 [rewrite_local]
+^https://re0\.me/manager/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/manager/account url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
@@ -76,12 +77,8 @@ function handleCapture() {
     const body = $request.body || "";
     if (method === "POST") {
       console.log("[re0-capture] action checkin: action=" + String(action).slice(0, 8) + " body=" + body.length + " chars hasCheckin=" + /checkin|签到/i.test(body));
-      if (!body) {
-        console.log("[re0-capture] WARN action body empty — not stored");
-        notify("RE0签到", "抓包不完整", "没抓到请求体：请在 QX 里刷新 RE0.snippet 后，重新手动签到一次");
-        $done({}); return;
-      }
-      const record = { url: url, method: method, headers: headers, body: body, kind: "action", capturedAt: Date.now() };
+      // 2026-12-15 实测：签到 POST 请求体为空（body 类规则不触发），请求头阶段即可存档，body 按 [] 重放
+      const record = { url: url, method: method, headers: headers, body: body || "[]", kind: "action", capturedAt: Date.now() };
       $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
       notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
     } else {
