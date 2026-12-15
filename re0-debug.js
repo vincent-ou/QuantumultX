@@ -1,11 +1,12 @@
 /* RE0 抓包调试 — 记录 re0.me 及子域请求形状，POST 完整请求只存本机
 原作者：Muse
-适配版本：re0.me（2026-12-14）
-清理整理：Muse — 2026-12-14
+适配版本：re0.me（2026-12-15）
+清理整理：Muse — 2026-12-15
 
 说明：
 - 2026-12-14 签到成功但请求没进 RE0.snippet 规则，旧调试版只看 re0.me 本域、只记请求头名字，明天再抓可能又白等一天
 - 本版放宽到 re0.me 全部子域，日志带 Next-Action / Content-Type / 请求体形状（长串打码）
+- 2026-12-15 修复存活日志：QX 的 body 类重写在请求体为空时不执行，开账号页的 GET 只有 script-request-body 规则不会出日志；snippet 已加 script-request-header 规则出存活日志，POST 完整请求仍由 script-request-body 规则存本机（请求体为空时不存，避免同一 POST 在请求头阶段存一份空体）
 - 所有 POST 的完整请求存本机 re0_debug_posts（最多 10 条，含 Cookie，只存手机本地不进仓库），抓到后改正式版直接取存档重放，不用再手动签一次
 - 点签到前先打开账号页，脚本记录搜 re0-debug 有日志才说明规则活着，再点签到
 */
@@ -52,7 +53,7 @@
     " bodyLen=" + body.length +
     " body=" + bodyShape(body));
 
-  if (method === "POST") {
+  if (method === "POST" && body) {
     var list = [];
     try { list = JSON.parse($prefs.valueForKey(STORE_KEY) || "[]"); } catch (e) { list = []; }
     if (!Array.isArray(list)) list = [];
