@@ -1,0 +1,6 @@
+# 拼多多 — 评论区视频直链抓取（配合 pinduoduo.js 使用）
+
+^https://[^/]*\.(pinduoduo|yangkeduo)\.com/.*\.(mp4|m3u8) url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/pinduoduo.js
+
+[mitm]
+hostname = *.pinduoduo.com, *.yangkeduo.com
