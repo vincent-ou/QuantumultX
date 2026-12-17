@@ -24,6 +24,11 @@
 ^https:\/\/starplucker\.cyapi\.cn\/v3\/config\/cypage\/home_activity\/conditions$ url reject-dict
 ^https:\/\/starplucker\.cyapi\.cn\/v3\/config\/cypage\/40day\/conditions\/local$ url reject-dict
 
+# 首页顶部推广(墨鱼 CaiYunAds)
+^https:\/\/starplucker\.cyapi\.cn\/v\d\/operation\/homefeatures url reject-dict
+# 活动推广(墨鱼 CaiYunAds)
+^https:\/\/api\.caiyunapp\.com\/v\d\/activity url reject-dict
+
 # 赏叶赏花模块
 ^https:\/\/wrapper\.cyapi\.cn\/v1\/activity\?app_name=weather url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/caiyun.js
 # 解锁旧版 VIP(7.20.0 之前)
