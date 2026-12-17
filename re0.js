@@ -199,14 +199,14 @@ function parseResult(body) {
     if (/已签到|已经签到|今日已签|重复签到/.test(text)) return { ok: false, already: true, points: null, message: "今日已签到", proofFail: false };
     const pm = text.match(/\+(\d+)\s*(积分|分)/);
     if (/签到成功/.test(text) || pm) return { ok: true, already: false, points: pm ? Number(pm[1]) : null, message: "签到成功", proofFail: false };
-    if (/proof|签名|过期|expired|stale/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
+    if (/proof|签名|过期|安全验证|expired|stale/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
     return { ok: false, already: false, points: null, message: "", proofFail: false, inconclusive: true };
   }
   const d = data.data || data;
   const message = d.message || data.message || "";
   const points = (d.points !== undefined) ? d.points : (data.points !== undefined ? data.points : null);
   const checked = (d.checked_in !== undefined) ? d.checked_in : (data.checked_in !== undefined ? data.checked_in : null);
-  const proofFail = /proof|session|签名|sign|stale|expired|过期/i.test(message) || /proof|session/i.test(String(data.code || data.error_code || ""));
+  const proofFail = /proof|session|签名|sign|stale|expired|过期|安全验证/i.test(message) || /proof|session/i.test(String(data.code || data.error_code || ""));
   const success = data.success === true || data.code === "200" || data.code === 200 || data.code === 0 || checked === true;
   // already 必须带成功码且无签名失败特征：签名失效也可能返回 checked_in=false，不能误判已签
   const already = !proofFail && success && (checked === false || /已签|已经签|重复/.test(message));
@@ -285,6 +285,24 @@ async function runTask() {
   let resp = await fetchRecord(record, cookieOverride);
   let result = parseResult(resp.body);
   console.log("[re0] checkin replay HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
+
+  // 2026-12-17 实测：跨日重放返回「安全验证已更新，请重试」——安全会话已轮换，
+  // 先重放会话刷新拿新 Cookie，再重试签到一次（服务端明说请重试）
+  if (!result.ok && !result.already && result.proofFail && refreshRecord) {
+    console.log("[re0] proofFail, refreshing session then retry once");
+    const rr2 = await fetchRecord(refreshRecord);
+    console.log("[re0] session refresh retry HTTP " + rr2.statusCode);
+    const newCookie2 = collectSetCookie(rr2.headers);
+    if (newCookie2) {
+      const merged2 = mergeCookieStr($prefs.valueForKey(COOKIE_KEY) || "", newCookie2);
+      $prefs.setValueForKey(merged2, COOKIE_KEY);
+      cookieOverride = merged2;
+    }
+    await sleep(randInt(2000, 6000));
+    resp = await fetchRecord(record, cookieOverride);
+    result = parseResult(resp.body);
+    console.log("[re0] checkin retry-after-refresh HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
+  }
 
   if (!result.ok && !result.already && !result.proofFail && (resp.statusCode === 0 || resp.statusCode === 429 || resp.statusCode >= 500)) {
     await sleep(randInt(30, 90) * 1000);
