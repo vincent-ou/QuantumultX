@@ -18,6 +18,8 @@ if(typeof $request!=="undefined" && typeof $response==="undefined"){
   const names=Object.keys($request.headers||{});
   console.log("[re0-debug] REQ "+($request.method||"")+" "+$request.url+" headers="+names.join(","));
   for(const k of names){ if(/token|proof|nonce|csrf|sign|action/i.test(k)) console.log("[re0-debug] REQ header "+k+"="+mask($request.headers[k])); }
+  const ck=$request.headers["Cookie"]||$request.headers["cookie"]||"";
+  if(ck) console.log("[re0-debug] cookie names="+ck.split(";").map(p=>p.split("=")[0].trim()).join(","));
   $done({});
 } else if(typeof $response!=="undefined"){
   const h=$response.headers||{};
