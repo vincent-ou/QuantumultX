@@ -17,6 +17,7 @@ RE0 — 每日签到（抓包重放版）
 [rewrite_local]
 ^https://re0\.me/manager/account url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/manager/account url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
+^https://re0\.me/manager/account url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/customer/user/checkin url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/public/security/session/refresh url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
 ^https://re0\.me/api/public/security/session/refresh url script-request-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/re0.js
@@ -67,6 +68,19 @@ function headerGet(headers, name) {
 // ---------- 抓包 ----------
 function handleCapture() {
   const url = $request.url || "";
+  if (typeof $response !== "undefined") {
+    // 2026-12-18 实测：签到 POST 响应 Set-Cookie 下发新 hdh_sa_token（一次性动作令牌轮换），
+    // 必须回写存档 Cookie，否则下次重放带旧令牌被 action_token_invalid 拒绝
+    const sc = collectSetCookie($response.headers || {});
+    if (sc) {
+      const merged = mergeCookieStr($prefs.valueForKey(COOKIE_KEY) || "", sc);
+      $prefs.setValueForKey(merged, COOKIE_KEY);
+      const rec = loadRecord(REQ_KEY);
+      if (rec && rec.headers) { rec.headers["Cookie"] = merged; $prefs.setValueForKey(JSON.stringify(rec), REQ_KEY); }
+      console.log("[re0-capture] response set-cookie merged: " + sc.split(";").map(p=>p.split("=")[0].trim()).join(","));
+    }
+    $done({}); return;
+  }
   const headers = $request.headers || {};
   const cookie = headerGet(headers, "Cookie");
   if (cookie) $prefs.setValueForKey(cookie, COOKIE_KEY);
@@ -185,7 +199,15 @@ function mergeCookieStr(oldStr, newPairs) {
 function fetchRecord(record, cookieOverride) {
   return new Promise((resolve) => {
     $task.fetch(buildReplay(record, cookieOverride)).then(
-      (r) => resolve({ statusCode: r.statusCode, body: r.body || "", headers: r.headers || {} }),
+      (r) => {
+        const sc = collectSetCookie(r.headers || {});
+        if (sc) {
+          const merged = mergeCookieStr($prefs.valueForKey(COOKIE_KEY) || cookieOverride || "", sc);
+          $prefs.setValueForKey(merged, COOKIE_KEY);
+          console.log("[re0] response set-cookie merged: " + sc.split(";").map(p=>p.split("=")[0].trim()).join(","));
+        }
+        resolve({ statusCode: r.statusCode, body: r.body || "", headers: r.headers || {} });
+      },
       () => resolve({ statusCode: 0, body: "", headers: {} })
     );
   });
@@ -200,7 +222,7 @@ function parseResult(body) {
     if (/已签到|已经签到|今日已签|重复签到/.test(text)) return { ok: false, already: true, points: null, message: "今日已签到", proofFail: false };
     const pm = text.match(/\+(\d+)\s*(积分|分)/);
     if (/签到成功/.test(text) || pm) return { ok: true, already: false, points: pm ? Number(pm[1]) : null, message: "签到成功", proofFail: false };
-    if (/proof|签名|过期|安全验证|expired|stale/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
+    if (/proof|签名|过期|安全验证|expired|stale|action_token/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
     return { ok: false, already: false, points: null, message: "", proofFail: false, inconclusive: true };
   }
   const d = data.data || data;
@@ -259,8 +281,20 @@ async function runTask() {
     return;
   }
 
+  // 一律用最新存档 Cookie（含上次签到响应轮换的 hdh_sa_token），不用抓包那一刻的旧值
+  let cookieOverride = $prefs.valueForKey(COOKIE_KEY) || null;
+  // 先开一次账号页（真人流程），顺带接住可能下发的新 Cookie
+  try {
+    const pageResp = await $task.fetch({ url: "https://re0.me/manager/account", method: "GET", headers: Object.assign({}, record.headers, cookieOverride ? { Cookie: cookieOverride } : {}) });
+    const pageCookie = collectSetCookie(pageResp.headers || {});
+    if (pageCookie) {
+      cookieOverride = mergeCookieStr(cookieOverride || "", pageCookie);
+      $prefs.setValueForKey(cookieOverride, COOKIE_KEY);
+      console.log("[re0] account page set-cookie merged");
+    }
+    await sleep(randInt(2000, 6000));
+  } catch (e) { console.log("[re0] account page prefetch failed, continue"); }
   // 先重放会话刷新（若抓到过），给签名会话续命；刷新下发的新 Cookie 回写后再签到
-  let cookieOverride = null;
   const refreshRecord = loadRecord(REFRESH_REQ_KEY);
   if (refreshRecord) {
     const rr = await fetchRecord(refreshRecord);
