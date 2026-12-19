@@ -436,9 +436,9 @@ function reportSignin(result) {
   const msg = data.msg || data.message || "";
   if (result.status >= 200 && result.status < 300 && typeof data.award !== "undefined") {
     const award = Number(data.award);
-    const balance = typeof data.new_balance !== "undefined" ? "，当前余额 " + data.new_balance + " 积分" : "";
-    if (award > 0) notify("签到成功 +" + award + " 积分", "普通签到完成" + balance);
-    else notify("签到完成，积分变动 " + award, "本次签到积分变动 " + award + balance);
+    const balance = typeof data.new_balance !== "undefined" ? "余额 " + data.new_balance + " 积分" : "";
+    if (award > 0) notify("✅ 签到成功 +" + award + " 积分", balance);
+    else notify("✅ 签到完成 · 积分变动 " + award, balance);
     return "done";
   }
   if (/已签到/.test(msg) || data.code === "already_signed") {
