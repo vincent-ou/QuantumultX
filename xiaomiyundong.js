@@ -366,7 +366,7 @@ function currentSteps(target, mode) {
       if (r.ok) {
         cache.lastSteps = steps;
         cache.lastStepsDate = today;
-        lines.push("✅ 已同步 " + steps + " 步" + (mode === "increment" ? "\n今日目标 " + cache.target + " 步 · 递增模式" : "\n一次模式"));
+        lines.push("✅ 已同步 " + steps + " 步（" + acc.user + "）" + (mode === "increment" ? "\n今日目标 " + cache.target + " 步 · 递增模式" : "\n一次模式"));
         console.log("[xiaomiyundong] " + acc.user + " 成功 " + steps);
       } else {
         lines.push("❌ 同步失败：" + r.message);
