@@ -388,16 +388,17 @@ async function main() {
   const nav = await getNav();
   const allDone = st.watch && st.share && (!coinOn || (st.coins || 0) >= coinTarget * 10);
   if (allDone) prefSet(PREF.last, todayStr());
-  notify(allDone ? "✅ 任务完成" : "⚠️ 部分完成", (lines.length ? lines.join(" · ") + "\n" : "") + summary(st, nav));
+  const expToday = (st.login ? 5 : 0) + (st.watch ? 5 : 0) + (st.share ? 5 : 0) + (st.coins || 0);
+  notify((allDone ? "✅ 任务完成" : "⚠️ 部分完成") + " · 今日 " + expToday + "/65 经验", (lines.length ? lines.join(" · ") + "\n" : "") + summary(st, nav));
   $done();
 }
 
 function summary(st, nav) {
   const exp = (st.login ? 5 : 0) + (st.watch ? 5 : 0) + (st.share ? 5 : 0) + (st.coins || 0);
-  let s = "今日经验 " + exp + "/65";
+  let s = "";
   if (nav && nav.level_info) {
     const li = nav.level_info;
-    s += " · Lv" + li.current_level + "（" + li.current_exp + "/" + (li.next_exp > 0 ? li.next_exp : "满") + "）";
+    s += "Lv" + li.current_level + "（" + li.current_exp + "/" + (li.next_exp > 0 ? li.next_exp : "满") + "）";
     s += " · 硬币 " + Math.floor(nav.money || 0);
   }
   return s;
