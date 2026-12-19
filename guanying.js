@@ -221,12 +221,20 @@ async function doLogin(base, cookie, username, password) {
   return { cookie: cookie, status: "fail", text: j.msg || ("code=" + j.code) };
 }
 
+let inviteProgress = "";
+function parseInviteProgress(body) {
+  const text = String(body || "").replace(/<[^>]*>/g, " ");
+  const m = text.match(/已登录\s*(\d+)\s*\/\s*(\d+)\s*天[^0-9]*还差\s*(\d+)\s*天/) || text.match(/再登录\s*(\d+)\s*天可获取下一个邀请码/);
+  if (!m) return "";
+  return m.length === 4 ? ("已登录 " + m[1] + "/" + m[2] + " 天 · 还差 " + m[3] + " 天") : ("还差 " + m[1] + " 天");
+}
 async function sessionAlive(base, cookie) {
   const r = await httpReq(base + "/user/invite", "GET", cookie);
   if (!r || !r.body) return false;
   // 未登录返回小体积「提示」页；已登录返回 SPA 外壳（含 _BT.M.HTML）
   const alive = r.body.indexOf("_BT.M.HTML") !== -1;
-  console.log("观影登录：邀请页检查 alive=" + alive + " len=" + r.body.length);
+  inviteProgress = parseInviteProgress(r.body);
+  console.log("观影登录：邀请页检查 alive=" + alive + " len=" + r.body.length + " progress=" + (inviteProgress || "(页面文本未含，数据走接口)"));
   return alive;
 }
 
@@ -295,9 +303,9 @@ async function runTask() {
         if (login.status === "ok") {
           saveCookie(cookie);
           await sleep(2000 + Math.floor(Math.random() * 4000)); // 登录后停顿再进邀请页
-          await httpReq(base + "/user/invite", "GET", cookie); // 访问邀请页登记活跃
+          const inv = await httpReq(base + "/user/invite", "GET", cookie); inviteProgress = parseInviteProgress(inv && inv.body); // 访问邀请页登记活跃
           $prefs.setValueForKey(today, LAST_KEY);
-          notify("观影登录", "成功", "今日已登录（" + domain + "）");
+          notify("观影登录", "成功", inviteProgress || ("今日已登录（" + domain + "）"));
           return true;
         }
         if (login.status === "loading") {
@@ -305,7 +313,7 @@ async function runTask() {
           if (await sessionAlive(base, cookie)) {
             saveCookie(cookie);
             $prefs.setValueForKey(today, LAST_KEY);
-            notify("观影登录", "成功", "今日已登录（" + domain + "，Loading页后会话有效）");
+            notify("观影登录", "成功", inviteProgress || ("今日已登录（" + domain + "，Loading页后会话有效）"));
             return true;
           }
           lastError = domain + " " + login.text + "且会话未生效"; allErrors.push(lastError);
@@ -329,7 +337,7 @@ async function runTask() {
       if (await sessionAlive(base, cookie)) {
         saveCookie(cookie);
         $prefs.setValueForKey(today, LAST_KEY);
-        notify("观影登录", "会话保活", "今日会话有效（" + domain + "）");
+        notify("观影登录", "会话保活", inviteProgress || ("今日会话有效（" + domain + "）"));
         return true;
       }
       lastError = domain + " 会话失效且未填账号密码"; allErrors.push(lastError);
