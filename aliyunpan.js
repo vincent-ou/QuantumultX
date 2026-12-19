@@ -202,12 +202,12 @@ async function runTask() {
   const infos = r.signInInfos || [];
   const info = infos.find((e) => Number(e.day) === signInCount) || infos[signInCount - 1] || {};
   const rewards = info.rewards || [];
-  lines.push("签到：第 " + signInCount + " 天" + (r.isSignIn ? "（今日新签）" : "（今日已签）"));
-  if (rewards[0]) lines.push("今日奖励：" + rewards[0].name + "（临时容量，未领取）");
+  
+  if (rewards[0]) lines.push("今日奖励 " + rewards[0].name + "（临时容量，未领取）");
 
   // 只签到不领取（奖励为临时容量，用户不需要）
   $prefs.setValueForKey(today, LAST_KEY);
-  notify("阿里云盘签到" + (nick ? " · " + nick : ""), "第 " + signInCount + " 天", lines.join("\n"));
+  notify("阿里云盘签到", "✅ 签到成功 · 第 " + signInCount + " 天", lines.join("\n"));
   $done();
 }
 
