@@ -366,20 +366,22 @@ function currentSteps(target, mode) {
       if (r.ok) {
         cache.lastSteps = steps;
         cache.lastStepsDate = today;
-        lines.push(acc.user + "：已同步 " + steps + " 步" + (mode === "increment" ? "（今日目标 " + cache.target + "）" : ""));
+        lines.push("✅ 已同步 " + steps + " 步" + (mode === "increment" ? "\n今日目标 " + cache.target + " 步 · 递增模式" : "\n一次模式"));
         console.log("[xiaomiyundong] " + acc.user + " 成功 " + steps);
       } else {
-        lines.push(acc.user + "：失败 " + r.message);
+        lines.push("❌ 同步失败：" + r.message);
         console.log("[xiaomiyundong] " + acc.user + " 失败 " + r.message);
       }
     } catch (e) {
-      lines.push(acc.user + "：失败 " + (e && e.message ? e.message : e));
+      lines.push("❌ 同步失败：" + (e && e.message ? e.message : e));
       console.log("[xiaomiyundong] " + acc.user + " 异常 " + (e && e.message ? e.message : e));
     }
     cacheAll[acc.user] = cache;
     $prefs.setValueForKey(JSON.stringify(cacheAll), CACHE_KEY);
   }
-  notify("小米运动刷步", mode === "increment" ? "递增模式" : "一次模式", lines.join("\n"));
+  const firstLine = (lines[0] || "").split("\n")[0];
+  const restLines = lines.join("\n").split("\n").slice(1).join("\n");
+  notify("小米运动刷步", firstLine, restLines);
   $done();
 })();
 
