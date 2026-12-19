@@ -365,15 +365,15 @@ if (kind === "fail" || kind === "transient") {
 return { status: "fail", text: "[" + name + "] ❌ 签到失败：" + ((ck.json && ck.json.error_msg) || "未知") + "，20:05 保底再试" };
 }
 
-let text = "[" + name + "] ";
+let text = "";
 if (kind === "success") {
 const d = ck.json.data || {};
-text += "✅ 签到成功，连续 " + (d.daily_num!= null? d.daily_num: "?") + " 天";
+text += "✅ 签到成功 · 连续 " + (d.daily_num!= null? d.daily_num: "?") + " 天";
 const parts = [];
 if (d.cgold!= null) parts.push("金币 " + d.cgold);
 if (d.pre_re_silver!= null) parts.push("碎银 " + d.pre_re_silver);
 if (d.cards!= null) parts.push("补签卡 " + d.cards);
-if (parts.length) text += "（" + parts.join(" | ") + "）";
+if (parts.length) text += "\n" + parts.join(" · ");
 } else {
 text += "ℹ️ 今日已签到";
 }
@@ -383,7 +383,9 @@ const reward = await post("/checkin/all_reward", acc);
 if (!reward.transient && reward.json && reward.json.error_code === "0" && reward.json.data && reward.json.data.normal_reward) {
 const ra = reward.json.data.normal_reward.reward_add || {};
 const label = [ra.title, ra.content].filter(Boolean).join(" ");
-if (label) text += "\n🎁 " + label;
+const expM = label.match(/经验\s*\+?(\d+)/);
+if (expM) text = text.replace("✅ 签到成功", "✅ 签到成功 +" + expM[1] + " 经验");
+else if (label) text += "\n🎁 " + label;
 }
 
 await sleep(randInt(2, 5) * 1000);
@@ -405,7 +407,7 @@ await sleep(randInt(2, 5) * 1000);
 const vip = await post("/vip", acc);
 if (!vip.transient && vip.json && vip.json.error_code === "0" && vip.json.data && vip.json.data.vip) {
 const v = vip.json.data.vip;
-text += "\n👑 值会员 " + v.exp_level + "（" + v.exp_current + "/" + v.exp_current_level + "）";
+text += " · 值会员" + v.exp_level + "（" + v.exp_current + "/" + v.exp_current_level + "）";
 }
 
 acc.doneDate = today;
@@ -450,7 +452,10 @@ if (a.ts && Math.floor((Date.now() - a.ts) / 86400000) > 25) {
 lines.push("⚠️ " + (a.name || "账号") + " 的 Cookie 已超过 25 天，建议打开 App 刷新抓取");
 }
 });
-notify("什么值得买签到", failCount ? "⚠️ 完成 " + okCount + "，待处理 " + failCount : "✅ 签到完成", lines.join("\n"));
+const first = lines[0] || "";
+const nl = first.indexOf("\n");
+if (!failCount && shown.length === 1 && nl > 0) notify("什么值得买签到", first.slice(0, nl), lines.slice(1).join("\n") ? first.slice(nl + 1) + "\n" + lines.slice(1).join("\n") : first.slice(nl + 1));
+else notify("什么值得买签到", failCount ? "⚠️ 完成 " + okCount + "，待处理 " + failCount : "✅ 签到完成", lines.join("\n"));
 } else {
 log("全部账号今日已完成，静默结束");
 }
