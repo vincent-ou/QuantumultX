@@ -220,8 +220,8 @@ function parseResult(body) {
     // 页面动作重放返回 RSC 流式文本：按字样判定，判定不出不写今日已签标记
     const text = String(body || "");
     const pm = text.match(/\+(\d+)\s*(积分|分)/);
-    const dm = text.match(/(?:连续签到|连续|已签到)\s*(\d+)\s*天/) || text.match(/(\d+)\s*天/);
-    const days = dm ? Number(dm[1]) : null;
+    const bm = text.match(/(?:余额|总积分|积分余额|当前积分)[^0-9]{0,6}(\d+)/);
+    const days = bm ? Number(bm[1]) : null;
     if (/已签到|已经签到|今日已签|重复签到/.test(text)) return { ok: false, already: true, points: null, days: days, message: "今日已签到", proofFail: false };
     if (/签到成功/.test(text) || pm) return { ok: true, already: false, points: pm ? Number(pm[1]) : null, days: days, message: "签到成功", proofFail: false };
     if (/proof|签名|过期|安全验证|expired|stale|action_token/i.test(text)) return { ok: false, already: false, points: null, message: "", proofFail: true };
@@ -351,9 +351,9 @@ async function runTask() {
   if (result.ok || result.already) {
     $prefs.setValueForKey(today, LAST_KEY);
     if (result.already) {
-      notify("RE0签到", "今日已签到", (result.days ? "连续签到 " + result.days + " 天" : result.message || "今天已经签过了"));
+      notify("RE0签到", "✅ 今日已签到", (result.days ? "余额 " + result.days + " 积分" : result.message || "今天已经签过了"));
     } else {
-      notify("RE0签到", "成功" + (result.points !== null ? " +" + result.points + " 积分" : ""), (result.days ? "连续签到 " + result.days + " 天" : result.message || "签到成功"));
+      notify("RE0签到", "✅ 签到成功" + (result.points !== null ? " +" + result.points + " 积分" : ""), (result.days ? "余额 " + result.days + " 积分" : result.message || "签到成功"));
     }
     $done();
     return;
