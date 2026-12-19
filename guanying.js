@@ -305,7 +305,7 @@ async function runTask() {
           await sleep(2000 + Math.floor(Math.random() * 4000)); // 登录后停顿再进邀请页
           const inv = await httpReq(base + "/user/invite", "GET", cookie); inviteProgress = parseInviteProgress(inv && inv.body); // 访问邀请页登记活跃
           $prefs.setValueForKey(today, LAST_KEY);
-          notify("观影登录", "成功", inviteProgress || ("今日已登录（" + domain + "）"));
+          notify("观影登录", "✅ 登录成功", inviteProgress || ("今日已登录（" + domain + "）"));
           return true;
         }
         if (login.status === "loading") {
@@ -313,7 +313,7 @@ async function runTask() {
           if (await sessionAlive(base, cookie)) {
             saveCookie(cookie);
             $prefs.setValueForKey(today, LAST_KEY);
-            notify("观影登录", "成功", inviteProgress || ("今日已登录（" + domain + "，Loading页后会话有效）"));
+            notify("观影登录", "✅ 登录成功", inviteProgress || ("今日已登录（" + domain + "，Loading页后会话有效）"));
             return true;
           }
           lastError = domain + " " + login.text + "且会话未生效"; allErrors.push(lastError);
@@ -337,7 +337,7 @@ async function runTask() {
       if (await sessionAlive(base, cookie)) {
         saveCookie(cookie);
         $prefs.setValueForKey(today, LAST_KEY);
-        notify("观影登录", "会话保活", inviteProgress || ("今日会话有效（" + domain + "）"));
+        notify("观影登录", "✅ 会话保活", inviteProgress || ("今日会话有效（" + domain + "）"));
         return true;
       }
       lastError = domain + " 会话失效且未填账号密码"; allErrors.push(lastError);
@@ -352,7 +352,7 @@ async function runTask() {
     if (await sessionAlive("https://" + item.domain, item.cookie)) {
       saveCookie(item.cookie);
       $prefs.setValueForKey(today, LAST_KEY);
-      notify("观影登录", "会话保活", "各域名登录均被验证码拦截，已用现有会话保持登录（" + item.domain + "）");
+      notify("观影登录", "✅ 会话保活", "各域名登录均被验证码拦截，已用现有会话保持登录（" + item.domain + "）");
       $done();
       return;
     }
