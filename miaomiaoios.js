@@ -73,7 +73,7 @@ function parseSignResult(body) {
   if (!j || typeof j !== "object") return { ok: false, text: "响应无法解析：" + raw.slice(0, 120) };
   const msg = j.msg || "";
   if (String(j.status) === "1") {
-    return { ok: true, text: msg + "，+" + (j.coin || "?") + " 积分，总计 " + (j.total ?? "?") };
+    return { ok: true, coin: j.coin, total: j.total, text: "余额 " + (j.total ?? "?") + " 积分" };
   }
   if (/已签到|已经签到|今日已签/.test(msg)) return { ok: true, text: "今日已签到（" + msg + "）" };
   if (/请登录|未登录|登录后/.test(msg)) return { ok: false, authOrNonce: true, text: msg };
@@ -256,7 +256,7 @@ async function signIn() {
     }
   }
   if (res.ok) $prefs.setValueForKey(todayStr(), LAST_KEY);
-  notify("喵喵iOS签到", res.ok ? "成功" : "失败", res.text);
+  notify("喵喵iOS签到", res.ok ? ("✅ 签到成功" + (res.coin != null ? " +" + res.coin + " 积分" : "")) : "失败", res.text);
   $done();
 }
 
