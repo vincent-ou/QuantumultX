@@ -302,7 +302,7 @@ async function runTask() {
     const rr = await fetchRecord(refreshRecord);
     console.log("[re0] session refresh replay HTTP " + rr.statusCode);
     if (rr.statusCode === 401 || rr.statusCode === 403) {
-      notify("RE0签到", "重放失效", "签名会话过期了：明天手动签到时开着规则抓一次（今天已签过的话今天抓不到）");
+      notify("RE0签到", "重放失效", "签名会话过期了：今天还没签就现在开着规则手动签（保积分+抓新请求）；今天已签过就等明天手动签时抓");
       $done();
       return;
     }
@@ -363,7 +363,7 @@ async function runTask() {
     console.log("[re0] inconclusive replay body head: " + resp.body.slice(0, 300));
     notify("RE0签到", "结果待确认", "重放响应判定不出结论，20:05 自动再试；仍不行把脚本记录发回");
   } else if (result.proofFail || resp.statusCode === 401 || resp.statusCode === 403) {
-    notify("RE0签到", "重放失效", "签名会话过期了：明天手动签到时开着规则抓一次（今天已签过的话今天抓不到）");
+    notify("RE0签到", "重放失效", "签名会话过期了：今天还没签就现在开着规则手动签（保积分+抓新请求）；今天已签过就等明天手动签时抓");
   } else if (resp.statusCode === 0) {
     notify("RE0签到", "失败", "网络异常，20:05 将自动重试");
   } else {
