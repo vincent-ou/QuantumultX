@@ -323,17 +323,16 @@ async function runTask() {
   let result = parseResult(resp.body);
   console.log("[re0] checkin replay HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
 
-  // 2026-12-17 实测：跨日重放返回「安全验证已更新，请重试」——安全会话已轮换，
-  // 先重放会话刷新拿新 Cookie，再重试签到一次（服务端明说请重试）
-  if (!result.ok && !result.already && result.proofFail && refreshRecord) {
-    console.log("[re0] proofFail, refreshing session then retry once");
-    const rr2 = await fetchRecord(refreshRecord);
-    console.log("[re0] session refresh retry HTTP " + rr2.statusCode);
-    const newCookie2 = collectSetCookie(rr2.headers);
-    if (newCookie2) {
-      const merged2 = mergeCookieStr($prefs.valueForKey(COOKIE_KEY) || "", newCookie2);
-      $prefs.setValueForKey(merged2, COOKIE_KEY);
-      cookieOverride = merged2;
+  // 2026-12-17/23 实测：跨日重放返回 409「安全验证已更新，请重试」，且失败响应本身
+  // Set-Cookie 下发新 hdh_sa_token（fetchRecord 已回写 COOKIE_KEY）。服务端明说请重试：
+  // 带新令牌重试一次；有会话刷新记录时先刷新再重试，没有也不能跳过重试（旧版卡在这里）
+  if (!result.ok && !result.already && result.proofFail) {
+    console.log("[re0] proofFail, retry once with rotated token");
+    cookieOverride = $prefs.valueForKey(COOKIE_KEY) || cookieOverride;
+    if (refreshRecord) {
+      const rr2 = await fetchRecord(refreshRecord, cookieOverride);
+      console.log("[re0] session refresh retry HTTP " + rr2.statusCode);
+      cookieOverride = $prefs.valueForKey(COOKIE_KEY) || cookieOverride;
     }
     await sleep(randInt(2000, 6000));
     resp = await fetchRecord(record, cookieOverride);
