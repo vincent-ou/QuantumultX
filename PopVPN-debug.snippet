@@ -1,0 +1,6 @@
+# PopVPN — 抓包调试规则（配合 popvpn-debug.js 使用）
+^https://(api|cfg)\.popvpn\.app/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/popvpn-debug.js
+^https://(api|cfg)\.popvpn\.app/ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/popvpn-debug.js
+
+[mitm]
+hostname = api.popvpn.app, cfg.popvpn.app
