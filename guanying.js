@@ -1,11 +1,11 @@
 /*
 观影GYING — 每日自动登录（累计登录天数解锁邀请码）
 原作者：Muse（原创）
-适配版本：观影GYING（hgeme 镜像站，2026-12-11 验证登录接口与 PoW 验证流程）
+适配版本：观影GYING（hgeme 镜像站，2026-12-24 验证新 PoW overlay 流程：API 回 code 419/refresh 时重解 PoW 再重试；SPA 外壳标记已改为 _BT.mount）
 清理整理：Muse — 2026-12-11
 
 说明：
-- 站点入口有 RSW 时间锁 PoW 验证（/res/pow），脚本自动解算（BigInt 分片平方，避免卡死）
+- 站点入口有 RSW 时间锁 PoW 验证（/res/pow），脚本自动解算（BigInt 分片平方，避免卡死）；登录接口回 code 419（验证过期）时按 overlay 流程重解 PoW 后重试登录
 - 每天用账号密码登录一次（POST /user/login）；登录被点选验证码拦截时，改用已有会话保活
 - 域名逐个尝试：hgeme.com/.net/.org + 中文镜像域名（punycode）
 - 账号密码在 BoxJS「观影GYING登录」里填，只存本地；重写模式可抓 Cookie 备用
@@ -106,10 +106,12 @@ function mergeCookie(cookieStr, pairs) {
   pairs.forEach((p) => {
     const i = p.indexOf("=");
     const k = p.slice(0, i);
+    const v = p.slice(i + 1);
+    if (v === "deleted") { delete map[k]; return; } // PoW 通过后站点删 browser_pow，别把 deleted 带回去
     if (!(k in map)) order.push(k);
-    map[k] = p.slice(i + 1);
+    map[k] = v;
   });
-  return order.map((k) => k + "=" + map[k]).join("; ");
+  return order.filter((k) => k in map).map((k) => k + "=" + map[k]).join("; ");
 }
 
 function saveCookie(cookieStr) {
@@ -145,39 +147,55 @@ function rswSolve(Nhex, xhex, t) {
   });
 }
 
+// 解一题 PoW 并提交；cid 为空时按 overlay 流程直接取题（GET /res/pow 不带 X-Pow-Id）
+async function solvePow(base, cookie, cid) {
+  const ch = await httpReq(base + "/res/pow", "GET", cookie, null, cid ? { "X-Pow-Id": cid } : null);
+  if (!ch || !ch.body) return { cookie: cookie, ok: false, detail: "取PoW题无响应" };
+  cookie = mergeCookie(cookie, collectSetCookies(ch.headers));
+  let j = null;
+  try { j = JSON.parse(ch.body); } catch (e) { /* ignore */ }
+  if (!j || !/^[0-9a-fA-F]+$/.test(j.N || "") || !/^[0-9a-fA-F]+$/.test(j.x || "") || !j.t) return { cookie: cookie, ok: false, detail: "PoW题格式变了(len=" + ch.body.length + ")" };
+  console.log("观影登录：解算 PoW（t=" + j.t + "）");
+  const y = await rswSolve(j.N, j.x, j.t);
+  const sub = await httpReq(base + "/res/pow", "POST", cookie,
+    "y=" + y + "&id=" + encodeURIComponent(j.challenge_id || cid || ""),
+    { "Content-Type": "application/x-www-form-urlencoded" });
+  if (!sub) return { cookie: cookie, ok: false, detail: "PoW提交无响应" };
+  cookie = mergeCookie(cookie, collectSetCookies(sub.headers));
+  let ok = false;
+  try { ok = JSON.parse(sub.body).success === true; } catch (e) { /* ignore */ }
+  console.log("观影登录：PoW 提交" + (ok ? "成功" : "失败"));
+  if (!ok) return { cookie: cookie, ok: false, detail: "PoW提交被拒(len=" + String(sub.body || "").length + ")" };
+  return { cookie: cookie, ok: true, detail: "PoW通过" };
+}
+
 async function passPow(base, cookie) {
   try {
-    const page = await httpReq(base + "/user/login", "GET", cookie);
+    const page = await httpReq(base + "/user/login", "GET", cookie, null, { "Accept": "text/html,application/xhtml+xml" });
     if (!page || !page.body) return { cookie: cookie, ok: false, detail: "登录页无响应" };
     cookie = mergeCookie(cookie, collectSetCookies(page.headers));
     const m = page.body.match(/powChallengeId\s*[:=]\s*["']([0-9a-fA-F]+)["']/);
+    if (!m && /"refresh"\s*:\s*1|"code"\s*:\s*419/.test(page.body)) {
+      // 登录页直接回 419 JSON（无验证页 HTML）：按 overlay 流程取题解算，再刷新登录页拿 PHPSESSID
+      const solved = await solvePow(base, cookie, "");
+      cookie = solved.cookie;
+      if (!solved.ok) return solved;
+      const again = await httpReq(base + "/user/login", "GET", cookie, null, { "Accept": "text/html,application/xhtml+xml" });
+      if (again && again.body) cookie = mergeCookie(cookie, collectSetCookies(again.headers));
+      return { cookie: cookie, ok: true, detail: "PoW通过(419overlay)" };
+    }
     if (!m) {
       // 安全验证页却抓不到 challenge id = 流程变了，不能误判已通过；
-      // Loading/SPA 外壳页无 PoW 才是已通过
+      // Loading/SPA 外壳页无 PoW 才是已通过（已有会话时外壳带用户数据，长度更大）
       if (/浏览器安全验证|安全验证/.test(page.body)) return { cookie: cookie, ok: false, detail: "验证页抓不到challengeId(len=" + page.body.length + ")" };
       return { cookie: cookie, ok: true, detail: "免PoW(len=" + page.body.length + ")" };
     }
-    const cid = m[1];
-    const ch = await httpReq(base + "/res/pow", "GET", cookie, null, { "X-Pow-Id": cid });
-    if (!ch || !ch.body) return { cookie: cookie, ok: false, detail: "取PoW题无响应" };
-    cookie = mergeCookie(cookie, collectSetCookies(ch.headers));
-    let j = null;
-    try { j = JSON.parse(ch.body); } catch (e) { /* ignore */ }
-    if (!j || !/^[0-9a-fA-F]+$/.test(j.N || "") || !/^[0-9a-fA-F]+$/.test(j.x || "") || !j.t) return { cookie: cookie, ok: false, detail: "PoW题格式变了(len=" + ch.body.length + ")" };
-    console.log("观影登录：解算 PoW（t=" + j.t + "）");
-    const y = await rswSolve(j.N, j.x, j.t);
-    const sub = await httpReq(base + "/res/pow", "POST", cookie,
-      "y=" + y + "&id=" + encodeURIComponent(j.challenge_id || cid),
-      { "Content-Type": "application/x-www-form-urlencoded" });
-    if (!sub) return { cookie: cookie, ok: false, detail: "PoW提交无响应" };
-    cookie = mergeCookie(cookie, collectSetCookies(sub.headers));
-    let ok = false;
-    try { ok = JSON.parse(sub.body).success === true; } catch (e) { /* ignore */ }
-    console.log("观影登录：PoW 提交" + (ok ? "成功" : "失败"));
-    if (!ok) return { cookie: cookie, ok: false, detail: "PoW提交被拒(len=" + String(sub.body || "").length + ")" };
-    // 真人浏览器解完 PoW 会整页刷新再进登录页，刷新时还会下发新 Cookie；
+    const solved = await solvePow(base, cookie, m[1]);
+    cookie = solved.cookie;
+    if (!solved.ok) return solved;
+    // 真人浏览器解完 PoW 会整页刷新再进登录页，刷新时还会下发新 Cookie（PHPSESSID）；
     // 不刷新直接 POST 可能缺这一步的会话 Cookie，补上刷新并确认已离开验证页
-    const again = await httpReq(base + "/user/login", "GET", cookie);
+    const again = await httpReq(base + "/user/login", "GET", cookie, null, { "Accept": "text/html,application/xhtml+xml" });
     if (again && again.body) {
       cookie = mergeCookie(cookie, collectSetCookies(again.headers));
       if (/浏览器安全验证|安全验证/.test(again.body) && /powChallengeId/.test(again.body)) {
@@ -217,6 +235,8 @@ async function doLogin(base, cookie, username, password) {
     return { cookie: cookie, status: "unknown", text: text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "空响应" };
   }
   if (j.code == 200) return { cookie: cookie, status: "ok" };
+  // 新流程：验证过期回 code 419 + refresh=1，浏览器弹 overlay 重解 PoW 后重试原请求
+  if (j.code == 419 || j.refresh == 1) return { cookie: cookie, status: "pow419", text: j.msg || "" };
   if (j.captcha && j.captcha != 2) return { cookie: cookie, status: "captcha", text: j.msg || "" };
   return { cookie: cookie, status: "fail", text: j.msg || ("code=" + j.code) };
 }
@@ -224,15 +244,18 @@ async function doLogin(base, cookie, username, password) {
 let inviteProgress = "";
 function parseInviteProgress(body) {
   const text = String(body || "").replace(/<[^>]*>/g, " ");
-  const m = text.match(/已登录\s*(\d+)\s*\/\s*(\d+)\s*天[^0-9]*还差\s*(\d+)\s*天/) || text.match(/再登录\s*(\d+)\s*天可获取下一个邀请码/);
+  const m = text.match(/已登录\s*(\d+)\s*\/\s*(\d+)\s*天[^0-9]*还差\s*(\d+)\s*天/) || text.match(/再登录\s*(\d+)\s*天可获取下一个邀请码/) || text.match(/还差\s*(\d+)\s*天/);
   if (!m) return "";
   return m.length === 4 ? ("已登录 " + m[1] + "/" + m[2] + " 天 · 还差 " + m[3] + " 天") : ("还差 " + m[1] + " 天");
 }
 async function sessionAlive(base, cookie) {
   const r = await httpReq(base + "/user/invite", "GET", cookie);
   if (!r || !r.body) return false;
-  // 未登录返回小体积「提示」页；已登录返回 SPA 外壳（含 _BT.M.HTML）
-  const alive = r.body.indexOf("_BT.M.HTML") !== -1;
+  // 未登录返回「提示」页（请先登录）；已登录返回 SPA 外壳。
+  // 外壳标记 2026-12 已由 _BT.M.HTML 改为 _BT.mount()，两个都认，另以 Loading 标题+静态资源兜底
+  const alive = !/浏览器安全验证/.test(r.body) &&
+    (r.body.indexOf("_BT.mount") !== -1 || r.body.indexOf("_BT.M.HTML") !== -1 ||
+     (/<title>Loading\.\.\.<\/title>/.test(r.body) && r.body.indexOf("/static/cache/js/") !== -1));
   inviteProgress = parseInviteProgress(r.body);
   console.log("观影登录：邀请页检查 alive=" + alive + " len=" + r.body.length + " progress=" + (inviteProgress || "(页面文本未含，数据走接口)"));
   return alive;
@@ -277,7 +300,7 @@ async function runTask() {
   // browser_verified 是 PoW 按域名/IP 下发的证明，抓包存下的旧值带到镜像站只会干扰，
   // 每站都剔掉让 PoW 重新下发；auth/session 类会话 Cookie 保留作保活兜底
   const baseCookie = ($prefs.valueForKey(COOKIE_KEY) || "")
-    .split(";").map((x) => x.trim()).filter((x) => x && !/^browser_verified=/i.test(x)).join("; ");
+    .split(";").map((x) => x.trim()).filter((x) => x && !/^browser_(verified|pow)=/i.test(x)).join("; ");
   let lastError = "";
   const allErrors = [];
   const captchaDomains = []; // {domain, cookie}，cookie 按域名隔离不串站
@@ -298,14 +321,24 @@ async function runTask() {
       if (!pow.ok) { lastError = domain + " PoW未通过(" + (pow.detail || "") + ")"; allErrors.push(lastError); continue; }
 
       if (username && password) {
-        const login = await doLogin(base, cookie, username, password);
+        let login = await doLogin(base, cookie, username, password);
         cookie = login.cookie;
+        // 419 = PoW 验证过期（代理出口 IP 变化也会触发）：按 overlay 流程重解后重试，最多 2 次
+        for (let retry = 0; login.status === "pow419" && retry < 2; retry++) {
+          console.log("观影登录：" + domain + " 验证过期(419)，重解 PoW 后重试登录");
+          const solved = await solvePow(base, cookie, "");
+          cookie = solved.cookie;
+          if (!solved.ok) { login = { cookie: cookie, status: "fail", text: "419后重解PoW失败(" + (solved.detail || "") + ")" }; break; }
+          await sleep(1000 + Math.floor(Math.random() * 2000));
+          login = await doLogin(base, cookie, username, password);
+          cookie = login.cookie;
+        }
         if (login.status === "ok") {
           saveCookie(cookie);
           await sleep(2000 + Math.floor(Math.random() * 4000)); // 登录后停顿再进邀请页
           const inv = await httpReq(base + "/user/invite", "GET", cookie); inviteProgress = parseInviteProgress(inv && inv.body); // 访问邀请页登记活跃
           $prefs.setValueForKey(today, LAST_KEY);
-          notify("观影登录", "✅ 登录成功", inviteProgress || ("今日已登录（" + domain + "）"));
+          notify("观影登录", "✅ 登录成功", inviteProgress || "今日已登录");
           return true;
         }
         if (login.status === "loading") {
@@ -313,7 +346,7 @@ async function runTask() {
           if (await sessionAlive(base, cookie)) {
             saveCookie(cookie);
             $prefs.setValueForKey(today, LAST_KEY);
-            notify("观影登录", "✅ 登录成功", inviteProgress || ("今日已登录（" + domain + "，Loading页后会话有效）"));
+            notify("观影登录", "✅ 登录成功", inviteProgress || "今日已登录");
             return true;
           }
           lastError = domain + " " + login.text + "且会话未生效"; allErrors.push(lastError);
@@ -337,7 +370,7 @@ async function runTask() {
       if (await sessionAlive(base, cookie)) {
         saveCookie(cookie);
         $prefs.setValueForKey(today, LAST_KEY);
-        notify("观影登录", "✅ 会话保活", inviteProgress || ("今日会话有效（" + domain + "）"));
+        notify("观影登录", "✅ 会话保活", inviteProgress || "今日会话有效");
         return true;
       }
       lastError = domain + " 会话失效且未填账号密码"; allErrors.push(lastError);
@@ -352,7 +385,7 @@ async function runTask() {
     if (await sessionAlive("https://" + item.domain, item.cookie)) {
       saveCookie(item.cookie);
       $prefs.setValueForKey(today, LAST_KEY);
-      notify("观影登录", "✅ 会话保活", "各域名登录均被验证码拦截，已用现有会话保持登录（" + item.domain + "）");
+      notify("观影登录", "✅ 会话保活", inviteProgress || "今日会话有效");
       $done();
       return;
     }
