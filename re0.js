@@ -9,7 +9,7 @@ RE0 — 每日签到（抓包重放版）
 - 抓包前先打开账号页看脚本记录有没有存活日志（account page seen），没有说明规则没生效，先别点签到
 - 首次使用：开着 RE0.snippet 手动签到一次，收到「已抓到签到请求」通知即完成设置；之后任务每天自动签
 - 若重放失败（签名绑会话过期），通知会提示重新手动签到抓一次
-- 站点部署更新会换 Next-Action ID（2026-12-25 实测旧 ID 返回 404 Server action not found）：签到前/重试前先开账号页，从页面 chunk 解析当前签到 action ID 再重放；解析不到且旧 ID 已失效时明确提示手动签抓新包
+- 站点部署更新会换 Next-Action ID（2026-12-25 实测旧 ID 返回 404 Server action not found）：签到前/重试前先开账号页+管理页+首页，从 layout chunk 解析当前签到 action ID（checkIn）再重放；解析不到且旧 ID 已失效时明确提示手动签抓新包
 - 赌狗模式：BoxJS「RE0签到」可开关（默认关=保底，随机 4~10 分；赌狗随机增减、可能扣分）
 - 防封：触发后随机延迟 1~30 分钟、每天只签一次、失败只重试一次
 - 分流：添加 ProxyFilter.list（策略选 proxy）
@@ -174,60 +174,102 @@ function buildReplay(record, cookieOverride, actionIdOverride) {
 // 站点每次部署都可能换 Server Action ID，旧抓包的 ID 会 404。
 // 当前 ID 写在页面 JS chunk 的 createServerReference(id, callServer, void 0, findSourceMapURL, "函数名") 里，
 // 按函数名认签到 action，绝不按位置猜（同页还有删分享、注销等危险 action）。
-function extractCheckinActionId(text) {
+function extractServerRefs(text) {
   const s = String(text || "").replace(/\\"/g, '"');
   const re = /createServerReference\)?\s*\(\s*"([0-9a-f]{40,42})"[^)]*?"([A-Za-z0-9_$]+)"\s*\)/g;
+  const refs = [];
   let m;
-  while ((m = re.exec(s)) !== null) {
-    if (/checkin|check_in|daily_?sign|attendance/i.test(m[2])) return { id: m[1], name: m[2] };
-  }
+  while ((m = re.exec(s)) !== null) refs.push({ id: m[1], name: m[2] });
+  return refs;
+}
+
+function isCheckinActionName(name) {
+  // 2026-12-25 实测函数名是 checkIn，藏在 manager/app 的 layout chunk 里，账号页 chunk 没有
+  if (/delete|deactivate|remove|unbind|logout|change|bind|verify|send|update|setLocale/i.test(name)) return false;
+  return /check_?in|daily_?(sign|check|attendance)|attendance|sign_?in_?daily/i.test(name);
+}
+
+function extractCheckinActionId(text) {
+  const refs = extractServerRefs(text);
+  for (const r of refs) if (isCheckinActionName(r.name)) return r;
   return null;
 }
 
 function scriptUrlsFromHtml(html) {
   const urls = [];
   const seen = {};
-  const re = /src=\\?"([^"\\]+\.js[^"\\]*)\\?"/g;
+  const text = String(html || "").replace(/\\\//g, "/");
+  // script 标签 + RSC payload 里出现的 chunk 路径都收（懒加载 chunk 只在 RSC 里露头）
+  const re = /(?:src=\\?"([^"\\]+\.js[^"\\]*)\\?")|(\/_next\/static\/chunks\/[A-Za-z0-9_@%()\/.\-]+\.js)/g;
   let m;
-  while ((m = re.exec(String(html || ""))) !== null) {
-    let u = m[1].replace(/\\u0026/g, "&");
+  while ((m = re.exec(text)) !== null) {
+    let u = (m[1] || m[2] || "").replace(/\\u0026/g, "&");
     if (u.indexOf("//") === 0) u = "https:" + u;
     else if (u.charAt(0) === "/") u = "https://re0.me" + u;
     if (u.indexOf("https://re0.me/") !== 0) continue;
     if (!seen[u]) { seen[u] = true; urls.push(u); }
   }
-  // 账号页/布局 chunk 最可能带签到组件，先查它们，省流量
+  // 签到 action 在 layout chunk（manager/layout、(app)/layout），先查它们，省流量
   urls.sort((a, b) => {
-    const rank = (u) => /manager\/account\/page/.test(u) ? 0 : /app\/layout/.test(u) ? 1 : /main-app/.test(u) ? 3 : 2;
+    const rank = (u) => /manager\/layout/.test(u) ? 0 : /\(app\)\/layout/.test(u) ? 1 : /manager\/account\/page/.test(u) ? 2 : /app\/layout/.test(u) ? 3 : /main-app|webpack|polyfills/.test(u) ? 5 : 4;
     return rank(a) - rank(b);
   });
-  return urls.slice(0, 40);
+  return urls.slice(0, 60);
 }
 
 async function findCurrentActionId(pageHtml, record, cookie) {
+  // 返回 { id, cookie }：扫页面途中下发的新 Cookie 一并带回，调用方合并
+  let curCookie = cookie || "";
+  const seenNames = {};
+  const noteRefs = (text) => { extractServerRefs(text).forEach((r) => { seenNames[r.name] = true; }); };
   const inHtml = extractCheckinActionId(pageHtml);
-  if (inHtml) { console.log("[re0] action id from page html: " + inHtml.name + " " + inHtml.id.slice(0, 8)); return inHtml.id; }
+  noteRefs(pageHtml);
+  if (inHtml) { console.log("[re0] action id from page html: " + inHtml.name + " " + inHtml.id.slice(0, 8)); return { id: inHtml.id, cookie: curCookie }; }
   const ua = headerGet(record.headers, "User-Agent");
+  const fetchChunk = async (u) => {
+    const r = await $task.fetch({ url: u, method: "GET", headers: ua ? { "User-Agent": ua } : {} });
+    noteRefs(r.body || "");
+    return extractCheckinActionId(r.body || "");
+  };
   // 上次命中的 chunk 先查（部署换 hash 后自然失效，再全扫）
   const cachedChunk = $prefs.valueForKey(ACTION_CHUNK_KEY);
-  if (cachedChunk && String(pageHtml || "").indexOf(cachedChunk.replace("https://re0.me", "")) !== -1) {
+  if (cachedChunk) {
     try {
-      const r = await $task.fetch({ url: cachedChunk, method: "GET", headers: ua ? { "User-Agent": ua } : {} });
-      const hit = extractCheckinActionId(r.body || "");
-      if (hit) { console.log("[re0] action id from cached chunk: " + hit.name + " " + hit.id.slice(0, 8)); return hit.id; }
+      const hit = await fetchChunk(cachedChunk);
+      if (hit) { console.log("[re0] action id from cached chunk: " + hit.name + " " + hit.id.slice(0, 8)); return { id: hit.id, cookie: curCookie }; }
     } catch (e) { /* 缓存 chunk 拉不到就全扫 */ }
   }
-  const urls = scriptUrlsFromHtml(pageHtml);
-  console.log("[re0] scanning " + urls.length + " page chunks for checkin action");
+  // 账号页 chunk 没有签到 action（2026-12-25 真机+本地实测）：它在 /manager 的 manager/layout
+  // 和首页的 (app)/layout 里。三页 chunk 合并去重、layout 优先扫。
+  const htmls = [String(pageHtml || "")];
+  for (const path of ["/manager", "/"]) {
+    try {
+      const p = await fetchPage(record, curCookie, path);
+      const pc = collectSetCookie(p.headers || {});
+      if (pc) { curCookie = mergeCookieStr(curCookie, pc); $prefs.setValueForKey(curCookie, COOKIE_KEY); }
+      htmls.push(p.body || "");
+      const hitHtml = extractCheckinActionId(p.body || "");
+      noteRefs(p.body || "");
+      if (hitHtml) { console.log("[re0] action id from " + path + " html: " + hitHtml.name + " " + hitHtml.id.slice(0, 8)); return { id: hitHtml.id, cookie: curCookie }; }
+    } catch (e) { console.log("[re0] fetch " + path + " for action scan failed"); }
+  }
+  const seenUrl = {};
+  let urls = [];
+  htmls.forEach((h) => { scriptUrlsFromHtml(h).forEach((u) => { if (!seenUrl[u]) { seenUrl[u] = true; urls.push(u); } }); });
+  urls.sort((a, b) => {
+    const rank = (u) => /manager\/layout/.test(u) ? 0 : /\(app\)\/layout/.test(u) ? 1 : /manager\/account\/page/.test(u) ? 2 : /app\/layout/.test(u) ? 3 : /main-app|webpack|polyfills/.test(u) ? 5 : 4;
+    return rank(a) - rank(b);
+  });
+  urls = urls.slice(0, 60);
+  console.log("[re0] scanning " + urls.length + " chunks (account+manager+home) for checkin action");
   for (const u of urls) {
     try {
-      const r = await $task.fetch({ url: u, method: "GET", headers: ua ? { "User-Agent": ua } : {} });
-      const hit = extractCheckinActionId(r.body || "");
-      if (hit) { $prefs.setValueForKey(u, ACTION_CHUNK_KEY); console.log("[re0] action id from chunk: " + hit.name + " " + hit.id.slice(0, 8)); return hit.id; }
+      const hit = await fetchChunk(u);
+      if (hit) { $prefs.setValueForKey(u, ACTION_CHUNK_KEY); console.log("[re0] action id from chunk: " + hit.name + " " + hit.id.slice(0, 8)); return { id: hit.id, cookie: curCookie }; }
     } catch (e) { /* 单个 chunk 拉不到继续下一个 */ }
   }
-  console.log("[re0] checkin action id not found in page chunks");
-  return "";
+  console.log("[re0] checkin action id not found; server action names seen: " + (Object.keys(seenNames).join(",") || "(none)"));
+  return { id: "", cookie: curCookie };
 }
 
 function applyActionId(record, actionId) {
@@ -243,12 +285,16 @@ function applyActionId(record, actionId) {
   return true;
 }
 
-async function fetchAccountPage(record, cookie) {
+async function fetchPage(record, cookie, path) {
   const headers = Object.assign({}, record.headers, cookie ? { Cookie: cookie } : {});
   delete headers["Next-Action"];
   for (const k in headers) if (k.toLowerCase() === "next-action" || k.toLowerCase() === "content-length" || k.toLowerCase() === "content-type") delete headers[k];
-  const r = await $task.fetch({ url: "https://re0.me/manager/account", method: "GET", headers: headers });
+  const r = await $task.fetch({ url: "https://re0.me" + path, method: "GET", headers: headers });
   return { statusCode: r.statusCode, body: r.body || "", headers: r.headers || {} };
+}
+
+function fetchAccountPage(record, cookie) {
+  return fetchPage(record, cookie, "/manager/account");
 }
 
 function collectSetCookie(headers) {
@@ -386,8 +432,9 @@ async function runTask() {
       console.log("[re0] account page set-cookie merged");
     }
     if (record.kind === "action") {
-      const currentId = await findCurrentActionId(pageHtml, record, cookieOverride);
-      if (currentId) applyActionId(record, currentId);
+      const found1 = await findCurrentActionId(pageHtml, record, cookieOverride);
+      if (found1.cookie) cookieOverride = found1.cookie;
+      if (found1.id) applyActionId(record, found1.id);
     }
     await sleep(randInt(2000, 6000));
   } catch (e) { console.log("[re0] account page prefetch failed, continue"); }
@@ -435,8 +482,9 @@ async function runTask() {
         const page2 = await fetchAccountPage(record, cookieOverride);
         const pc2 = collectSetCookie(page2.headers || {});
         if (pc2) { cookieOverride = mergeCookieStr(cookieOverride || "", pc2); $prefs.setValueForKey(cookieOverride, COOKIE_KEY); }
-        const currentId2 = await findCurrentActionId(page2.body, record, cookieOverride);
-        if (currentId2) applyActionId(record, currentId2);
+        const found2 = await findCurrentActionId(page2.body, record, cookieOverride);
+        if (found2.cookie) cookieOverride = found2.cookie;
+        if (found2.id) applyActionId(record, found2.id);
       } catch (e) { console.log("[re0] action id refresh before retry failed, continue"); }
     }
     await sleep(randInt(2000, 6000));
@@ -453,7 +501,9 @@ async function runTask() {
       const page3 = await fetchAccountPage(record, cookieOverride);
       const pc3 = collectSetCookie(page3.headers || {});
       if (pc3) { cookieOverride = mergeCookieStr(cookieOverride || "", pc3); $prefs.setValueForKey(cookieOverride, COOKIE_KEY); }
-      freshId = await findCurrentActionId(page3.body, record, cookieOverride);
+      const found3 = await findCurrentActionId(page3.body, record, cookieOverride);
+      if (found3.cookie) cookieOverride = found3.cookie;
+      freshId = found3.id;
     } catch (e) { console.log("[re0] action id refresh after 404 failed"); }
     if (freshId && freshId !== usedId) {
       applyActionId(record, freshId);
