@@ -1,7 +1,7 @@
-/* 喵喵iOS — 每日签到自动脚本（抓 Cookie + 定时签到）
+/* 喵喵iOS — 每日签到自动脚本（双账号：抓 Cookie + 定时签到）
    清理整理：Muse
    原作者：Muse
-   适配版本：mmios.net（2026-12-11 抓包确认 action=user_qiandao）
+   适配版本：mmios.net 双账号版（2026-12-25；账号1沿用旧键，账号2 iWong 用 mmios2_* 键）
    [rewrite_local]
    ^https://www\.mmios\.net/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js
    [task_local]
@@ -9,10 +9,23 @@
    [mitm]
    hostname = www.mmios.net
 */
-const COOKIE_KEY = "mmios_cookie";
-const LAST_KEY = "mmios_last_sign_date";
-const USER_KEY = "mmios_username";
-const PASS_KEY = "mmios_password";
+// 双账号配置：账号1沿用旧键（已填数据不用重填），账号2（iWong）用 mmios2_* 键
+const ACCOUNTS = [
+  {
+    label: "账号1",
+    userKey: "mmios_username",
+    passKey: "mmios_password",
+    cookieKey: "mmios_cookie",
+    lastKey: "mmios_last_sign_date"
+  },
+  {
+    label: "iWong",
+    userKey: "mmios2_username",
+    passKey: "mmios2_password",
+    cookieKey: "mmios2_cookie",
+    lastKey: "mmios2_last_sign_date"
+  }
+];
 const BASE = "https://www.mmios.net";
 const UA_POOL = [
   "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
@@ -73,9 +86,9 @@ function parseSignResult(body) {
   if (!j || typeof j !== "object") return { ok: false, text: "响应无法解析：" + raw.slice(0, 120) };
   const msg = j.msg || "";
   if (String(j.status) === "1") {
-    return { ok: true, coin: j.coin, total: j.total, text: "余额 " + (j.total ?? "?") + " 积分" };
+    return { ok: true, coin: j.coin, total: j.total, text: msg + "，+" + (j.coin || "?") + " 积分，总计 " + (j.total ?? "?") };
   }
-  if (/已签到|已经签到|今日已签/.test(msg)) return { ok: true, text: "今日已签到（" + msg + "）" };
+  if (/已签到|已经签到|今日已签/.test(msg)) return { ok: true, already: true, total: j.total, text: "今日已签到（" + msg + "）" };
   if (/请登录|未登录|登录后/.test(msg)) return { ok: false, authOrNonce: true, text: msg };
   return { ok: false, text: msg || ("status=" + j.status) };
 }
@@ -125,7 +138,18 @@ function collectSetCookies(headers) {
   return pairs.join("; ");
 }
 
-async function loginWithPassword(username, password) {
+// 从 wordpress_logged_in_* Cookie 解析用户名：值格式 用户名|过期时间|令牌|签名（| 常被编码成 %7C）
+function cookieUsername(cookie) {
+  if (!cookie) return null;
+  const m = String(cookie).match(/wordpress_logged_in_[^=;]+?=([^;]+)/);
+  if (!m) return null;
+  let v = m[1].trim();
+  try { v = decodeURIComponent(v); } catch (e) {}
+  const name = v.split("|")[0].trim();
+  return name || null;
+}
+
+async function loginWithPassword(acct, username, password) {
   // 自定义登录（2026-12-12 抓包实测）：POST admin-ajax.php action=user_login
   const loginUrl = BASE + "/wp-admin/admin-ajax.php";
   // 真人要填账号密码，提交登录前留打字间隔
@@ -151,11 +175,11 @@ async function loginWithPassword(username, password) {
   if (!r) return null;
   const set = collectSetCookies(r.headers);
   if (/wordpress_logged_in/.test(set)) {
-    $prefs.setValueForKey(set, COOKIE_KEY);
-    console.log("喵喵iOS签到：密码登录成功，Cookie 已更新");
+    $prefs.setValueForKey(set, acct.cookieKey);
+    console.log("喵喵iOS签到（" + acct.label + "）：密码登录成功，Cookie 已更新");
     return set;
   }
-  console.log("喵喵iOS签到：密码登录未拿到登录 Cookie，HTTP " + r.statusCode + "，响应片段：" + String(r.body || "").slice(0, 200));
+  console.log("喵喵iOS签到（" + acct.label + "）：密码登录未拿到登录 Cookie，HTTP " + r.statusCode + "，响应片段：" + String(r.body || "").slice(0, 200));
   return null;
 }
 
@@ -172,52 +196,30 @@ async function fetchNonce(cookie) {
   return null;
 }
 
-async function signIn() {
-  if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
-    console.log("喵喵iOS签到：今日已签，跳过");
-    $done();
-    return;
-  }
-  // 防封：触发后随机延迟 1~30 分钟，避免每天同一秒请求
-  if ($prefs.valueForKey("mmios_delay") !== "false") {
-    const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
-    console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
-    await sleep(delayMs);
-  }
-  if ($prefs.valueForKey(LAST_KEY) === todayStr()) {
-    console.log("喵喵iOS签到：延迟期间已签，跳过");
-    $done();
-    return;
-  }
-  let cookie = $prefs.valueForKey(COOKIE_KEY);
-  const username = $prefs.valueForKey(USER_KEY);
-  const password = $prefs.valueForKey(PASS_KEY);
+// 单个账号签到；通知沿用 2026-12-19 定版：标题站点+动作、副标题结果、正文账号+余额
+async function signAccount(acct) {
+  const username = $prefs.valueForKey(acct.userKey);
+  const password = $prefs.valueForKey(acct.passKey);
   const hasPassword = !!(username && password);
-  if (!cookie && !hasPassword) {
-    notify("喵喵iOS签到", "失败", "还没抓到 Cookie 且未填账号密码：打开一次喵喵iOS 页面，或在 BoxJS 填账号密码");
-    $done();
-    return;
-  }
+  let cookie = $prefs.valueForKey(acct.cookieKey);
   if (!cookie && hasPassword) {
-    cookie = await loginWithPassword(username, password);
+    cookie = await loginWithPassword(acct, username, password);
     if (!cookie) {
-      notify("喵喵iOS签到", "登录失败", "密码登录没成功，检查 BoxJS 账号密码，或打开喵喵iOS 页面抓 Cookie");
-      $done();
+      notify("喵喵iOS签到", "❌ 登录失败", acct.label + " · 密码登录没成功，检查 BoxJS 账号密码，或打开喵喵iOS 页面抓 Cookie");
       return;
     }
   }
   let nonce = await fetchNonce(cookie);
   if (!nonce && hasPassword) {
-    console.log("喵喵iOS签到：Cookie 可能失效，尝试密码重新登录");
-    const fresh = await loginWithPassword(username, password);
+    console.log("喵喵iOS签到（" + acct.label + "）：Cookie 可能失效，尝试密码重新登录");
+    const fresh = await loginWithPassword(acct, username, password);
     if (fresh) {
       cookie = fresh;
       nonce = await fetchNonce(cookie);
     }
   }
   if (!nonce) {
-    notify("喵喵iOS签到", "失败", "页面里没找到 nonce，打开喵喵iOS 重新登录后再试");
-    $done();
+    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · 页面里没找到 nonce，打开喵喵iOS 重新登录后再试");
     return;
   }
   await sleep(1500 + Math.floor(Math.random() * 3500));
@@ -228,14 +230,13 @@ async function signIn() {
     r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
   }
   if (!r) {
-    notify("喵喵iOS签到", "失败", "签到请求无响应");
-    $done();
+    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · 签到请求无响应");
     return;
   }
   let res = parseSignResult(r.body);
   if (!res.ok && (res.authOrNonce || /nonce|过期|失效|invalid/i.test(res.text))) {
     // nonce 可能轮换或登录态半失效：先重抓 nonce 再签一次，仍失败且有密码则重登录后再签
-    console.log("喵喵iOS签到：nonce/登录态可能失效，重抓 nonce 后重试");
+    console.log("喵喵iOS签到（" + acct.label + "）：nonce/登录态可能失效，重抓 nonce 后重试");
     const freshNonce = await fetchNonce(cookie);
     if (freshNonce && freshNonce !== nonce) {
       await sleep(1500 + Math.floor(Math.random() * 3500)); // 与主路径一致：拿到 nonce 后停顿再点签到
@@ -243,8 +244,8 @@ async function signIn() {
       if (r2) res = parseSignResult(r2.body);
     }
     if (!res.ok && res.authOrNonce && hasPassword) {
-      console.log("喵喵iOS签到：重登录后重试");
-      const fresh = await loginWithPassword(username, password);
+      console.log("喵喵iOS签到（" + acct.label + "）：重登录后重试");
+      const fresh = await loginWithPassword(acct, username, password);
       if (fresh) {
         cookie = fresh;
         const n3 = await fetchNonce(cookie);
@@ -255,19 +256,99 @@ async function signIn() {
       }
     }
   }
-  if (res.ok) $prefs.setValueForKey(todayStr(), LAST_KEY);
-  notify("喵喵iOS签到", res.ok ? ("✅ 签到成功" + (res.coin != null ? " +" + res.coin + " 积分" : "")) : "失败", res.text);
+  if (res.ok) {
+    $prefs.setValueForKey(todayStr(), acct.lastKey);
+    const sub = res.already ? "✅ 今日已签到" : "✅ 签到成功" + (res.coin != null ? " +" + res.coin + " 积分" : "");
+    const body = acct.label + (res.total != null ? " · 余额 " + res.total : " · " + res.text);
+    notify("喵喵iOS签到", sub, body);
+  } else {
+    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · " + res.text);
+  }
+}
+
+function accountConfigured(acct) {
+  const username = $prefs.valueForKey(acct.userKey);
+  const password = $prefs.valueForKey(acct.passKey);
+  return !!((username && password) || $prefs.valueForKey(acct.cookieKey));
+}
+
+async function signIn() {
+  const configured = ACCOUNTS.filter(accountConfigured);
+  if (configured.length === 0) {
+    notify("喵喵iOS签到", "❌ 签到失败", "还没抓到 Cookie 且未填账号密码：打开一次喵喵iOS 页面，或在 BoxJS 填账号密码");
+    $done();
+    return;
+  }
+  const pending = configured.filter((a) => $prefs.valueForKey(a.lastKey) !== todayStr());
+  if (pending.length === 0) {
+    console.log("喵喵iOS签到：两个账号今日都已签，跳过");
+    $done();
+    return;
+  }
+  // 防封：触发后随机延迟 1~30 分钟，避免每天同一秒请求（双账号共用开关）
+  if ($prefs.valueForKey("mmios_delay") !== "false") {
+    const delayMs = (60 + Math.floor(Math.random() * 1740)) * 1000;
+    console.log("喵喵iOS签到：随机延迟 " + Math.round(delayMs / 60000) + " 分钟后签到");
+    await sleep(delayMs);
+  }
+  let first = true;
+  for (const acct of pending) {
+    if ($prefs.valueForKey(acct.lastKey) === todayStr()) {
+      console.log("喵喵iOS签到（" + acct.label + "）：延迟期间已签，跳过");
+      continue;
+    }
+    if (!first) {
+      // 双账号之间留真人节奏间隔，不连发
+      const gapMs = (30 + Math.floor(Math.random() * 60)) * 1000;
+      console.log("喵喵iOS签到：间隔 " + Math.round(gapMs / 1000) + " 秒后签下一个账号");
+      await sleep(gapMs);
+    }
+    first = false;
+    await signAccount(acct);
+  }
   $done();
+}
+
+// 抓 Cookie：先判断属于哪个账号再存，绝不把 iWong 的 Cookie 覆盖账号1
+function captureCookie(cookie) {
+  const name = cookieUsername(cookie);
+  const lower = name ? name.toLowerCase() : null;
+  let target = null;
+  let how = "";
+  if (lower) {
+    for (const acct of ACCOUNTS) {
+      const filled = $prefs.valueForKey(acct.userKey);
+      const storedName = cookieUsername($prefs.valueForKey(acct.cookieKey));
+      if ((filled && filled.toLowerCase() === lower) ||
+          (storedName && storedName.toLowerCase() === lower)) {
+        target = acct;
+        how = "按用户名「" + name + "」匹配";
+        break;
+      }
+    }
+    if (!target && lower === "iwong") {
+      target = ACCOUNTS[1];
+      how = "用户名是 iWong";
+    }
+  }
+  if (!target) {
+    // 解析不出或匹配不上：保守存账号2槽位，绝不动账号1，并在通知里写清
+    target = ACCOUNTS[1];
+    how = name ? "用户名「" + name + "」匹配不上已填账号" : "Cookie 里解析不出用户名";
+  }
+  const old = $prefs.valueForKey(target.cookieKey);
+  if (old !== cookie) {
+    $prefs.setValueForKey(cookie, target.cookieKey);
+    notify("喵喵iOS签到", "Cookie 已抓到",
+      how + "，已存到" + (target === ACCOUNTS[0] ? "账号1" : "账号2（iWong）") +
+      (old ? "，Cookie 已更新" : "，自动签到已就绪"));
+  }
 }
 
 if (typeof $request !== "undefined" && $request.headers) {
   const cookie = $request.headers["Cookie"] || $request.headers["cookie"];
   if (cookie && /wordpress_logged_in/.test(cookie)) {
-    const old = $prefs.valueForKey(COOKIE_KEY);
-    if (old !== cookie) {
-      $prefs.setValueForKey(cookie, COOKIE_KEY);
-      notify("喵喵iOS签到", "Cookie 已抓到", old ? "Cookie 已更新，自动签到继续有效" : "自动签到已就绪，10:05 首次运行");
-    }
+    captureCookie(cookie);
   }
   $done({});
 } else {
