@@ -1,377 +1,411 @@
 {
-  "apps": [
+ "apps": [
+  {
+   "descs_html": [
+    "填百度翻译开放平台的 AppID 和密钥，保存后听歌时歌词自动翻译成中文。",
+    "密钥不要发给别人，也不要写进公开仓库。"
+   ],
+   "id": "Spotify",
+   "keys": [
+    "AppID",
+    "securityKey"
+   ],
+   "name": "Spotify 歌词翻译",
+   "author": "小帽",
+   "settings": [
     {
-      "descs_html": [
-        "填百度翻译开放平台的 AppID 和密钥，保存后听歌时歌词自动翻译成中文。",
-        "密钥不要发给别人，也不要写进公开仓库。"
-      ],
-      "id": "Spotify",
-      "keys": [
-        "AppID",
-        "securityKey"
-      ],
-      "name": "Spotify 歌词翻译",
-      "author": "小帽",
-      "settings": [
-        {
-          "id": "AppID",
-          "name": "AppID",
-          "val": null,
-          "type": "input",
-          "desc": "百度翻译API-AppID"
-        },
-        {
-          "id": "securityKey",
-          "name": "securityKey",
-          "val": null,
-          "type": "input",
-          "desc": "百度翻译API-securityKey"
-        }
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/spotify.jpg",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/spotify.jpg"
-      ]
+     "id": "AppID",
+     "name": "AppID",
+     "val": null,
+     "type": "input",
+     "desc": "百度翻译API-AppID"
     },
     {
-      "id": "DianYing",
-      "name": "癫影签到",
-      "author": "Muse",
-      "descs_html": [
-        "填癫影 m.dian115.com 的邮箱和密码，保存后每天自动签到。",
-        "密码只存在你手机本地，不要发给别人。"
-      ],
-      "keys": [
-        "dian115_email",
-        "dian115_password",
-        "dian115_delay"
-      ],
-      "settings": [
-        {
-          "id": "dian115_email",
-          "name": "邮箱",
-          "val": null,
-          "type": "input",
-          "desc": "癫影登录邮箱"
-        },
-        {
-          "id": "dian115_password",
-          "name": "密码",
-          "val": null,
-          "type": "input",
-          "desc": "癫影登录密码（只存本地）"
-        },
-        {
-          "id": "dian115_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/dianying.png",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/dianying.png"
-      ]
-    },
-    {
-      "id": "MiaomiaoIOS",
-      "name": "喵喵iOS签到",
-      "author": "Muse",
-      "descs_html": [
-        "填喵喵iOS 的账号和密码（先在喵喵个人中心给账号设密码），Cookie 失效时脚本自动重新登录。",
-        "密码只存在你手机本地，不要发给别人。不填也能用抓 Cookie 模式。"
-      ],
-      "keys": [
-        "mmios_username",
-        "mmios_password",
-        "mmios_delay"
-      ],
-      "settings": [
-        {
-          "id": "mmios_username",
-          "name": "账号",
-          "val": null,
-          "type": "input",
-          "desc": "喵喵iOS 账号（邮箱或用户名）"
-        },
-        {
-          "id": "mmios_password",
-          "name": "密码",
-          "val": null,
-          "type": "input",
-          "desc": "喵喵iOS 密码（只存本地）"
-        },
-        {
-          "id": "mmios_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/miaomiaoios.jpg",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/miaomiaoios.jpg"
-      ]
-    },
-    {
-      "id": "GuanYing",
-      "name": "观影GYING登录",
-      "author": "Muse",
-      "descs_html": [
-        "填观影GYING 的账号（用户名或邮箱）和密码，脚本每天自动登录累计天数。",
-        "密码只存在你手机本地，不要发给别人。"
-      ],
-      "keys": [
-        "guanying_username",
-        "guanying_password",
-        "guanying_delay"
-      ],
-      "settings": [
-        {
-          "id": "guanying_username",
-          "name": "账号",
-          "val": null,
-          "type": "input",
-          "desc": "观影用户名或邮箱（昵称不行）"
-        },
-        {
-          "id": "guanying_password",
-          "name": "密码",
-          "val": null,
-          "type": "input",
-          "desc": "观影密码（只存本地）"
-        },
-        {
-          "id": "guanying_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/guanying.png",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/guanying.png"
-      ]
-    },
-    {
-      "id": "GLaDOS",
-      "name": "GLaDOS签到",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "glados_exchange",
-        "glados_exchange_threshold",
-        "glados_delay"
-      ],
-      "settings": [
-        {
-          "id": "glados_exchange",
-          "name": "积分自动兑换",
-          "val": "false",
-          "type": "boolean",
-          "desc": "打开后签到成功且积分达到门槛时自动兑换 plan500"
-        },
-        {
-          "id": "glados_exchange_threshold",
-          "name": "兑换门槛（积分）",
-          "val": "500",
-          "type": "number",
-          "desc": "积分达到这个数才兑换，默认 500"
-        },
-        {
-          "id": "glados_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "descs_html": [
-        "多账号版：手动签到一次或打开 /console/account 自动抓取，按邮箱识别账号，不用在这里填。"
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/glados.png",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/glados.png"
-      ]
-    },
-    {
-      "id": "RE0",
-      "name": "RE0签到",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "re0_gambler",
-        "re0_delay"
-      ],
-      "settings": [
-        {
-          "id": "re0_gambler",
-          "name": "赌狗模式",
-          "val": "false",
-          "type": "boolean",
-          "desc": "关=保底签到（随机 4~10 分）；开=赌狗签到（随机增减，可能扣分）"
-        },
-        {
-          "id": "re0_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "descs_html": [
-        "抓包重放版：开着 RE0 规则手动签到一次，脚本存下请求后每天自动签。"
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/re0.png",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/re0.png"
-      ]
-    },
-    {
-      "id": "XiaoMiYunDong",
-      "name": "小米运动刷步",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "xiaomiyundong_accounts",
-        "xiaomiyundong_mode",
-        "xiaomiyundong_delay"
-      ],
-      "settings": [
-        {
-          "id": "xiaomiyundong_accounts",
-          "name": "账号（每行一个：账号 密码 最小步数 最大步数）",
-          "val": "",
-          "type": "textarea",
-          "placeholder": "13800138000 密码 10000 19999"
-        },
-        {
-          "id": "xiaomiyundong_mode",
-          "name": "模式（increment=递增，once=一次）",
-          "val": "increment",
-          "type": "text",
-          "placeholder": "increment"
-        },
-        {
-          "id": "xiaomiyundong_delay",
-          "name": "随机延迟 0.5~5 分钟",
-          "val": "true",
-          "type": "boolean",
-          "placeholder": "true",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/xiaomiyundong.jpg",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/xiaomiyundong.jpg"
-      ]
-    },
-    {
-      "id": "ShenMeZhiDeMai",
-      "name": "什么值得买签到",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "smzdm_delay"
-      ],
-      "settings": [
-        {
-          "id": "smzdm_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "descs_html": [
-        "多账号版：打开什么值得买 App 任意页面自动抓 Cookie，按 smzdm_id 识别账号，不用在这里填。"
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/shenmezhidemai.jpg",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/shenmezhidemai.jpg"
-      ]
-    },
-    {
-      "id": "AliYunPan",
-      "name": "阿里云盘签到",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "aliyunpan_delay"
-      ],
-      "settings": [
-        {
-          "id": "aliyunpan_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        }
-      ],
-      "descs_html": [
-        "令牌自动导入旧脚本存的登录信息，不用在这里填。"
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg"
-      ]
-    },
-    {
-      "id": "BiliBili",
-      "name": "B站每日任务",
-      "author": "Muse",
-      "repo": "https://github.com/vincent-ou/QuantumultX",
-      "keys": [
-        "bilibili_delay",
-        "bilibili_coin_on",
-        "bilibili_coin_num",
-        "bilibili_silver_on"
-      ],
-      "settings": [
-        {
-          "id": "bilibili_delay",
-          "name": "随机延迟 1~30 分钟",
-          "val": "true",
-          "type": "boolean",
-          "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
-        },
-        {
-          "id": "bilibili_coin_on",
-          "name": "投币换经验",
-          "val": "false",
-          "type": "boolean",
-          "desc": "默认关。开后每天投币，1枚=+10经验；硬币收入只有登录1枚/天，投多了吃囤币"
-        },
-        {
-          "id": "bilibili_coin_num",
-          "name": "每天投币枚数（0-5）",
-          "val": "1",
-          "type": "text",
-          "desc": "投币开关开时生效，默认1枚（可持续档）"
-        },
-        {
-          "id": "bilibili_silver_on",
-          "name": "银瓜子兑硬币",
-          "val": "false",
-          "type": "boolean",
-          "desc": "默认关。700银瓜子=1硬币，每天限兑1次"
-        }
-      ],
-      "descs_html": [
-        "Cookie 打开 B站 App 自动抓取存本地，不用在这里填。"
-      ],
-      "icons": [
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png?v=2",
-        "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png?v=2"
-      ]
+     "id": "securityKey",
+     "name": "securityKey",
+     "val": null,
+     "type": "input",
+     "desc": "百度翻译API-securityKey"
     }
-  ],
-  "author": "Muse",
-  "id": "vincent-ou",
-  "name": "VINCENT_OU 脚本订阅",
-  "repo": "https://github.com/vincent-ou/QuantumultX",
-  "icon": "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/spotify.jpg",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/spotify.jpg"
+   ]
+  },
+  {
+   "id": "DianYing",
+   "name": "癫影签到",
+   "author": "Muse",
+   "descs_html": [
+    "填癫影 m.dian115.com 的邮箱和密码，保存后每天自动签到。",
+    "密码只存在你手机本地，不要发给别人。"
+   ],
+   "keys": [
+    "dian115_email",
+    "dian115_password",
+    "dian115_delay"
+   ],
+   "settings": [
+    {
+     "id": "dian115_email",
+     "name": "邮箱",
+     "val": null,
+     "type": "input",
+     "desc": "癫影登录邮箱"
+    },
+    {
+     "id": "dian115_password",
+     "name": "密码",
+     "val": null,
+     "type": "input",
+     "desc": "癫影登录密码（只存本地）"
+    },
+    {
+     "id": "dian115_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/dianying.png",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/dianying.png"
+   ]
+  },
+  {
+   "id": "MiaomiaoIOS",
+   "name": "喵喵iOS签到",
+   "author": "Muse",
+   "descs_html": [
+    "填喵喵iOS 的账号和密码（先在喵喵个人中心给账号设密码），Cookie 失效时脚本自动重新登录。",
+    "密码只存在你手机本地，不要发给别人。不填也能用抓 Cookie 模式。"
+   ],
+   "keys": [
+    "mmios_username",
+    "mmios_password",
+    "mmios_delay"
+   ],
+   "settings": [
+    {
+     "id": "mmios_username",
+     "name": "账号",
+     "val": null,
+     "type": "input",
+     "desc": "喵喵iOS 账号（邮箱或用户名）"
+    },
+    {
+     "id": "mmios_password",
+     "name": "密码",
+     "val": null,
+     "type": "input",
+     "desc": "喵喵iOS 密码（只存本地）"
+    },
+    {
+     "id": "mmios_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/miaomiaoios.jpg",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/miaomiaoios.jpg"
+   ]
+  },
+  {
+   "id": "GuanYing",
+   "name": "观影GYING登录",
+   "author": "Muse",
+   "descs_html": [
+    "填观影GYING 的账号（用户名或邮箱）和密码，脚本每天自动登录累计天数。",
+    "密码只存在你手机本地，不要发给别人。"
+   ],
+   "keys": [
+    "guanying_username",
+    "guanying_password",
+    "guanying_delay"
+   ],
+   "settings": [
+    {
+     "id": "guanying_username",
+     "name": "账号",
+     "val": null,
+     "type": "input",
+     "desc": "观影用户名或邮箱（昵称不行）"
+    },
+    {
+     "id": "guanying_password",
+     "name": "密码",
+     "val": null,
+     "type": "input",
+     "desc": "观影密码（只存本地）"
+    },
+    {
+     "id": "guanying_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/guanying.png",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/guanying.png"
+   ]
+  },
+  {
+   "id": "GLaDOS",
+   "name": "GLaDOS签到",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "glados_exchange",
+    "glados_exchange_threshold",
+    "glados_delay"
+   ],
+   "settings": [
+    {
+     "id": "glados_exchange",
+     "name": "积分自动兑换",
+     "val": "false",
+     "type": "boolean",
+     "desc": "打开后签到成功且积分达到门槛时自动兑换 plan500"
+    },
+    {
+     "id": "glados_exchange_threshold",
+     "name": "兑换门槛（积分）",
+     "val": "500",
+     "type": "number",
+     "desc": "积分达到这个数才兑换，默认 500"
+    },
+    {
+     "id": "glados_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "descs_html": [
+    "多账号版：手动签到一次或打开 /console/account 自动抓取，按邮箱识别账号，不用在这里填。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/glados.png",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/glados.png"
+   ]
+  },
+  {
+   "id": "RE0",
+   "name": "RE0签到",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "re0_gambler",
+    "re0_delay"
+   ],
+   "settings": [
+    {
+     "id": "re0_gambler",
+     "name": "赌狗模式",
+     "val": "false",
+     "type": "boolean",
+     "desc": "关=保底签到（随机 4~10 分）；开=赌狗签到（随机增减，可能扣分）"
+    },
+    {
+     "id": "re0_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "descs_html": [
+    "抓包重放版：开着 RE0 规则手动签到一次，脚本存下请求后每天自动签。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/re0.png",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/re0.png"
+   ]
+  },
+  {
+   "id": "XiaoMiYunDong",
+   "name": "小米运动刷步",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "xiaomiyundong_accounts",
+    "xiaomiyundong_mode",
+    "xiaomiyundong_delay"
+   ],
+   "settings": [
+    {
+     "id": "xiaomiyundong_accounts",
+     "name": "账号（每行一个：账号 密码 最小步数 最大步数）",
+     "val": "",
+     "type": "textarea",
+     "placeholder": "13800138000 密码 10000 19999"
+    },
+    {
+     "id": "xiaomiyundong_mode",
+     "name": "模式（increment=递增，once=一次）",
+     "val": "increment",
+     "type": "text",
+     "placeholder": "increment"
+    },
+    {
+     "id": "xiaomiyundong_delay",
+     "name": "随机延迟 0.5~5 分钟",
+     "val": "true",
+     "type": "boolean",
+     "placeholder": "true",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/xiaomiyundong.jpg",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/xiaomiyundong.jpg"
+   ]
+  },
+  {
+   "id": "ShenMeZhiDeMai",
+   "name": "什么值得买签到",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "smzdm_delay"
+   ],
+   "settings": [
+    {
+     "id": "smzdm_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "descs_html": [
+    "多账号版：打开什么值得买 App 任意页面自动抓 Cookie，按 smzdm_id 识别账号，不用在这里填。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/shenmezhidemai.jpg",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/shenmezhidemai.jpg"
+   ]
+  },
+  {
+   "id": "AliYunPan",
+   "name": "阿里云盘签到",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "aliyunpan_delay"
+   ],
+   "settings": [
+    {
+     "id": "aliyunpan_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "descs_html": [
+    "令牌自动导入旧脚本存的登录信息，不用在这里填。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/aliyunpan.jpg"
+   ]
+  },
+  {
+   "id": "BiliBili",
+   "name": "B站每日任务",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "bilibili_delay",
+    "bilibili_coin_on",
+    "bilibili_coin_num",
+    "bilibili_silver_on"
+   ],
+   "settings": [
+    {
+     "id": "bilibili_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    },
+    {
+     "id": "bilibili_coin_on",
+     "name": "投币换经验",
+     "val": "false",
+     "type": "boolean",
+     "desc": "默认关。开后每天投币，1枚=+10经验；硬币收入只有登录1枚/天，投多了吃囤币"
+    },
+    {
+     "id": "bilibili_coin_num",
+     "name": "每天投币枚数（0-5）",
+     "val": "1",
+     "type": "text",
+     "desc": "投币开关开时生效，默认1枚（可持续档）"
+    },
+    {
+     "id": "bilibili_silver_on",
+     "name": "银瓜子兑硬币",
+     "val": "false",
+     "type": "boolean",
+     "desc": "默认关。700银瓜子=1硬币，每天限兑1次"
+    }
+   ],
+   "descs_html": [
+    "Cookie 打开 B站 App 自动抓取存本地，不用在这里填。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png?v=2",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/bilibili.png?v=2"
+   ]
+  },
+  {
+   "id": "JuYing",
+   "name": "聚影签到",
+   "author": "Muse",
+   "repo": "https://github.com/vincent-ou/QuantumultX",
+   "keys": [
+    "juying_api_key",
+    "juying_delay"
+   ],
+   "settings": [
+    {
+     "id": "juying_api_key",
+     "name": "个人 API Key",
+     "val": null,
+     "type": "input",
+     "desc": "聚影 jying.top 个人中心「接入」页的个人 Key（只存本地）"
+    },
+    {
+     "id": "juying_delay",
+     "name": "随机延迟 1~30 分钟",
+     "val": "true",
+     "type": "boolean",
+     "desc": "防封用，默认开；首次手动测试时关掉，测完再打开"
+    }
+   ],
+   "descs_html": [
+    "填聚影个人 API Key，保存后每天自动签到。",
+    "Key 只存在你手机本地，不要发给别人。"
+   ],
+   "icons": [
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/juying.png",
+    "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/icons/juying.png"
+   ]
+  }
+ ],
+ "author": "Muse",
+ "id": "vincent-ou",
+ "name": "VINCENT_OU 脚本订阅",
+ "repo": "https://github.com/vincent-ou/QuantumultX",
+ "icon": "https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/avatar.jpg"
 }
