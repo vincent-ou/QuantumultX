@@ -1,14 +1,15 @@
 /*
 RE0 — 每日签到（抓包重放版）
 原作者：Muse（按 re0.me 站内签到接口抓包实现）
-适配版本：re0.me（2026-12-11）
-清理整理：Muse — 2026-12-11
+适配版本：re0.me（2026-12-25）
+清理整理：Muse — 2026-12-25
 
 说明：
 - 站内签到走页面动作（POST /manager/account 带 Next-Action 头，2026-12-12 实测）或旧 REST 接口 /api/customer/user/checkin，本脚本走抓包重放：你手动签到时脚本存下完整请求，之后每天自动重放
 - 抓包前先打开账号页看脚本记录有没有存活日志（account page seen），没有说明规则没生效，先别点签到
 - 首次使用：开着 RE0.snippet 手动签到一次，收到「已抓到签到请求」通知即完成设置；之后任务每天自动签
 - 若重放失败（签名绑会话过期），通知会提示重新手动签到抓一次
+- 站点部署更新会换 Next-Action ID（2026-12-25 实测旧 ID 返回 404 Server action not found）：签到前/重试前先开账号页，从页面 chunk 解析当前签到 action ID 再重放；解析不到且旧 ID 已失效时明确提示手动签抓新包
 - 赌狗模式：BoxJS「RE0签到」可开关（默认关=保底，随机 4~10 分；赌狗随机增减、可能扣分）
 - 防封：触发后随机延迟 1~30 分钟、每天只签一次、失败只重试一次
 - 分流：添加 ProxyFilter.list（策略选 proxy）
@@ -35,6 +36,7 @@ const REFRESH_REQ_KEY = "re0_captured_refresh";
 const COOKIE_KEY = "re0_cookie";
 const GAMBLER_KEY = "re0_gambler";
 const LAST_KEY = "re0_last_sign_date";
+const ACTION_CHUNK_KEY = "re0_action_chunk_url";
 
 function notify(title, subtitle, body) {
   if (typeof $notify !== "undefined") $notify(title, subtitle, body);
@@ -93,7 +95,7 @@ function handleCapture() {
     if (method === "POST") {
       console.log("[re0-capture] action checkin: action=" + String(action).slice(0, 8) + " body=" + body.length + " chars hasCheckin=" + /checkin|签到/i.test(body));
       // 2026-12-15 实测：签到 POST 请求体为空（body 类规则不触发），请求头阶段即可存档，body 按 [] 重放
-      const record = { url: url, method: method, headers: headers, body: body || "[]", kind: "action", capturedAt: Date.now() };
+      const record = { url: url, method: method, headers: headers, body: body || "[]", kind: "action", actionId: action || "", capturedAt: Date.now() };
       $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
       notify("RE0签到", "已抓到签到请求", "之后每天自动签到，不用再手动点了");
     } else {
@@ -153,17 +155,100 @@ function loadRecord(key) {
   }
 }
 
-function buildReplay(record, cookieOverride) {
+function buildReplay(record, cookieOverride, actionIdOverride) {
   const headers = {};
   for (const k in record.headers) {
     const lower = k.toLowerCase();
     if (lower === "host" || lower === "content-length" || lower === "connection") continue;
+    if (actionIdOverride && lower === "next-action") continue;
     headers[k] = record.headers[k];
   }
   // 默认用抓包时的 Cookie（签名可能绑定会话）；仅当刷新成功拿到新 Cookie 时才替换
   if (cookieOverride) headers["Cookie"] = cookieOverride;
+  if (actionIdOverride) headers["Next-Action"] = actionIdOverride;
   // body 一律原样重放：签名可能认原始字节，改一个字节都会挂
   return { url: record.url, method: record.method || "POST", headers: headers, body: record.body || "" };
+}
+
+// ---------- Next-Action ID 刷新 ----------
+// 站点每次部署都可能换 Server Action ID，旧抓包的 ID 会 404。
+// 当前 ID 写在页面 JS chunk 的 createServerReference(id, callServer, void 0, findSourceMapURL, "函数名") 里，
+// 按函数名认签到 action，绝不按位置猜（同页还有删分享、注销等危险 action）。
+function extractCheckinActionId(text) {
+  const s = String(text || "").replace(/\\"/g, '"');
+  const re = /createServerReference\)?\s*\(\s*"([0-9a-f]{40,42})"[^)]*?"([A-Za-z0-9_$]+)"\s*\)/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (/checkin|check_in|daily_?sign|attendance/i.test(m[2])) return { id: m[1], name: m[2] };
+  }
+  return null;
+}
+
+function scriptUrlsFromHtml(html) {
+  const urls = [];
+  const seen = {};
+  const re = /src=\\?"([^"\\]+\.js[^"\\]*)\\?"/g;
+  let m;
+  while ((m = re.exec(String(html || ""))) !== null) {
+    let u = m[1].replace(/\\u0026/g, "&");
+    if (u.indexOf("//") === 0) u = "https:" + u;
+    else if (u.charAt(0) === "/") u = "https://re0.me" + u;
+    if (u.indexOf("https://re0.me/") !== 0) continue;
+    if (!seen[u]) { seen[u] = true; urls.push(u); }
+  }
+  // 账号页/布局 chunk 最可能带签到组件，先查它们，省流量
+  urls.sort((a, b) => {
+    const rank = (u) => /manager\/account\/page/.test(u) ? 0 : /app\/layout/.test(u) ? 1 : /main-app/.test(u) ? 3 : 2;
+    return rank(a) - rank(b);
+  });
+  return urls.slice(0, 40);
+}
+
+async function findCurrentActionId(pageHtml, record, cookie) {
+  const inHtml = extractCheckinActionId(pageHtml);
+  if (inHtml) { console.log("[re0] action id from page html: " + inHtml.name + " " + inHtml.id.slice(0, 8)); return inHtml.id; }
+  const ua = headerGet(record.headers, "User-Agent");
+  // 上次命中的 chunk 先查（部署换 hash 后自然失效，再全扫）
+  const cachedChunk = $prefs.valueForKey(ACTION_CHUNK_KEY);
+  if (cachedChunk && String(pageHtml || "").indexOf(cachedChunk.replace("https://re0.me", "")) !== -1) {
+    try {
+      const r = await $task.fetch({ url: cachedChunk, method: "GET", headers: ua ? { "User-Agent": ua } : {} });
+      const hit = extractCheckinActionId(r.body || "");
+      if (hit) { console.log("[re0] action id from cached chunk: " + hit.name + " " + hit.id.slice(0, 8)); return hit.id; }
+    } catch (e) { /* 缓存 chunk 拉不到就全扫 */ }
+  }
+  const urls = scriptUrlsFromHtml(pageHtml);
+  console.log("[re0] scanning " + urls.length + " page chunks for checkin action");
+  for (const u of urls) {
+    try {
+      const r = await $task.fetch({ url: u, method: "GET", headers: ua ? { "User-Agent": ua } : {} });
+      const hit = extractCheckinActionId(r.body || "");
+      if (hit) { $prefs.setValueForKey(u, ACTION_CHUNK_KEY); console.log("[re0] action id from chunk: " + hit.name + " " + hit.id.slice(0, 8)); return hit.id; }
+    } catch (e) { /* 单个 chunk 拉不到继续下一个 */ }
+  }
+  console.log("[re0] checkin action id not found in page chunks");
+  return "";
+}
+
+function applyActionId(record, actionId) {
+  if (!actionId) return false;
+  const old = headerGet(record.headers, "Next-Action");
+  if (old === actionId) return false;
+  for (const k in record.headers) if (k.toLowerCase() === "next-action") delete record.headers[k];
+  record.headers["Next-Action"] = actionId;
+  record.actionId = actionId;
+  record.actionRefreshedAt = Date.now();
+  $prefs.setValueForKey(JSON.stringify(record), REQ_KEY);
+  console.log("[re0] next-action refreshed: " + String(old).slice(0, 8) + " -> " + actionId.slice(0, 8));
+  return true;
+}
+
+async function fetchAccountPage(record, cookie) {
+  const headers = Object.assign({}, record.headers, cookie ? { Cookie: cookie } : {});
+  delete headers["Next-Action"];
+  for (const k in headers) if (k.toLowerCase() === "next-action" || k.toLowerCase() === "content-length" || k.toLowerCase() === "content-type") delete headers[k];
+  const r = await $task.fetch({ url: "https://re0.me/manager/account", method: "GET", headers: headers });
+  return { statusCode: r.statusCode, body: r.body || "", headers: r.headers || {} };
 }
 
 function collectSetCookie(headers) {
@@ -196,9 +281,9 @@ function mergeCookieStr(oldStr, newPairs) {
   return order.map((k) => k + "=" + map[k]).join("; ");
 }
 
-function fetchRecord(record, cookieOverride) {
+function fetchRecord(record, cookieOverride, actionIdOverride) {
   return new Promise((resolve) => {
-    $task.fetch(buildReplay(record, cookieOverride)).then(
+    $task.fetch(buildReplay(record, cookieOverride, actionIdOverride)).then(
       (r) => {
         const sc = collectSetCookie(r.headers || {});
         if (sc) {
@@ -216,6 +301,10 @@ function fetchRecord(record, cookieOverride) {
 function parseResult(body) {
   let data = null;
   try { data = JSON.parse(body || ""); } catch (e) { /* ignore */ }
+  // 站点部署换了 action ID：明确判定失效，不当 inconclusive
+  if (/Server action not found/i.test(String(body || ""))) {
+    return { ok: false, already: false, points: null, message: "Server action not found", proofFail: false, actionStale: true };
+  }
   if (!data) {
     // 页面动作重放返回 RSC 流式文本：按字样判定，判定不出不写今日已签标记
     const text = String(body || "");
@@ -231,7 +320,7 @@ function parseResult(body) {
   const message = d.message || data.message || "";
   const points = (d.points !== undefined) ? d.points : (data.points !== undefined ? data.points : null);
   const checked = (d.checked_in !== undefined) ? d.checked_in : (data.checked_in !== undefined ? data.checked_in : null);
-  const proofFail = /proof|session|签名|sign|stale|expired|过期|安全验证/i.test(message) || /proof|session/i.test(String(data.code || data.error_code || ""));
+  const proofFail = /proof|session|签名|sign|stale|expired|过期|安全验证/i.test(message) || /proof|session|action_token/i.test(String(data.code || data.error_code || ""));
   const success = data.success === true || data.code === "200" || data.code === 200 || data.code === 0 || checked === true;
   // already 必须带成功码且无签名失败特征：签名失效也可能返回 checked_in=false，不能误判已签
   const already = !proofFail && success && (checked === false || /已签|已经签|重复/.test(message));
@@ -285,14 +374,20 @@ async function runTask() {
 
   // 一律用最新存档 Cookie（含上次签到响应轮换的 hdh_sa_token），不用抓包那一刻的旧值
   let cookieOverride = $prefs.valueForKey(COOKIE_KEY) || null;
-  // 先开一次账号页（真人流程），顺带接住可能下发的新 Cookie
+  // 先开一次账号页（真人流程），接住新 Cookie，并解析当前签到 action ID（站点部署会换 ID）
+  let pageHtml = "";
   try {
-    const pageResp = await $task.fetch({ url: "https://re0.me/manager/account", method: "GET", headers: Object.assign({}, record.headers, cookieOverride ? { Cookie: cookieOverride } : {}) });
+    const pageResp = await fetchAccountPage(record, cookieOverride);
+    pageHtml = pageResp.body;
     const pageCookie = collectSetCookie(pageResp.headers || {});
     if (pageCookie) {
       cookieOverride = mergeCookieStr(cookieOverride || "", pageCookie);
       $prefs.setValueForKey(cookieOverride, COOKIE_KEY);
       console.log("[re0] account page set-cookie merged");
+    }
+    if (record.kind === "action") {
+      const currentId = await findCurrentActionId(pageHtml, record, cookieOverride);
+      if (currentId) applyActionId(record, currentId);
     }
     await sleep(randInt(2000, 6000));
   } catch (e) { console.log("[re0] account page prefetch failed, continue"); }
@@ -334,10 +429,49 @@ async function runTask() {
       console.log("[re0] session refresh retry HTTP " + rr2.statusCode);
       cookieOverride = $prefs.valueForKey(COOKIE_KEY) || cookieOverride;
     }
+    // 重试前再开账号页刷新 action ID：2026-12-25 就是带新令牌但旧 ID 重试撞 404
+    if (record.kind === "action") {
+      try {
+        const page2 = await fetchAccountPage(record, cookieOverride);
+        const pc2 = collectSetCookie(page2.headers || {});
+        if (pc2) { cookieOverride = mergeCookieStr(cookieOverride || "", pc2); $prefs.setValueForKey(cookieOverride, COOKIE_KEY); }
+        const currentId2 = await findCurrentActionId(page2.body, record, cookieOverride);
+        if (currentId2) applyActionId(record, currentId2);
+      } catch (e) { console.log("[re0] action id refresh before retry failed, continue"); }
+    }
     await sleep(randInt(2000, 6000));
     resp = await fetchRecord(record, cookieOverride);
     result = parseResult(resp.body);
     console.log("[re0] checkin retry-after-refresh HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
+  }
+
+  // 404 Server action not found：旧 ID 已失效。刷新到新 ID 才重试一次，解析不到就明确报手动抓包
+  if (!result.ok && !result.already && result.actionStale && record.kind === "action") {
+    const usedId = headerGet(record.headers, "Next-Action");
+    let freshId = "";
+    try {
+      const page3 = await fetchAccountPage(record, cookieOverride);
+      const pc3 = collectSetCookie(page3.headers || {});
+      if (pc3) { cookieOverride = mergeCookieStr(cookieOverride || "", pc3); $prefs.setValueForKey(cookieOverride, COOKIE_KEY); }
+      freshId = await findCurrentActionId(page3.body, record, cookieOverride);
+    } catch (e) { console.log("[re0] action id refresh after 404 failed"); }
+    if (freshId && freshId !== usedId) {
+      applyActionId(record, freshId);
+      await sleep(randInt(2000, 6000));
+      resp = await fetchRecord(record, cookieOverride);
+      result = parseResult(resp.body);
+      console.log("[re0] checkin retry-new-action HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
+      // 新 ID 撞上令牌轮换（409）时带新令牌再试一次
+      if (!result.ok && !result.already && result.proofFail) {
+        cookieOverride = $prefs.valueForKey(COOKIE_KEY) || cookieOverride;
+        await sleep(randInt(2000, 6000));
+        resp = await fetchRecord(record, cookieOverride);
+        result = parseResult(resp.body);
+        console.log("[re0] checkin retry-new-action-token HTTP " + resp.statusCode + " body: " + resp.body.slice(0, 300));
+      }
+    } else {
+      console.log("[re0] action stale and no fresh id parsed");
+    }
   }
 
   if (!result.ok && !result.already && !result.proofFail && (resp.statusCode === 0 || resp.statusCode === 429 || resp.statusCode >= 500)) {
@@ -358,7 +492,9 @@ async function runTask() {
     return;
   }
 
-  if (result.inconclusive) {
+  if (result.actionStale) {
+    notify("RE0签到", "❌ 站点更新", "签到 action 已失效且解析不到新 ID：开着 RE0 规则手动签一次抓新包（保积分）");
+  } else if (result.inconclusive) {
     console.log("[re0] inconclusive replay body head: " + resp.body.slice(0, 300));
     notify("RE0签到", "结果待确认", "重放响应判定不出结论，20:05 自动再试；仍不行把脚本记录发回");
   } else if (result.proofFail || resp.statusCode === 401 || resp.statusCode === 403) {
