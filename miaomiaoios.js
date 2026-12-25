@@ -1,7 +1,7 @@
 /* 喵喵iOS — 每日签到自动脚本（双账号：抓 Cookie + 定时签到）
    清理整理：Muse
    原作者：Muse
-   适配版本：mmios.net 双账号版（2026-12-25；账号1沿用旧键，账号2 iWong 用 mmios2_* 键）
+   适配版本：mmios.net 双账号版（2026-12-25；账号1沿用旧键，账号2用 mmios2_* 键）
    [rewrite_local]
    ^https://www\.mmios\.net/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/miaomiaoios.js
    [task_local]
@@ -9,7 +9,7 @@
    [mitm]
    hostname = www.mmios.net
 */
-// 双账号配置：账号1沿用旧键（已填数据不用重填），账号2（iWong）用 mmios2_* 键
+// 双账号配置：账号1沿用旧键，账号2用 mmios2_* 键；只填一个账号就只签那个
 const ACCOUNTS = [
   {
     label: "账号1",
@@ -19,7 +19,7 @@ const ACCOUNTS = [
     lastKey: "mmios_last_sign_date"
   },
   {
-    label: "iWong",
+    label: "账号2",
     userKey: "mmios2_username",
     passKey: "mmios2_password",
     cookieKey: "mmios2_cookie",
@@ -149,6 +149,12 @@ function cookieUsername(cookie) {
   return name || null;
 }
 
+// 通知里显示的账号标识：优先实际用户名（Cookie 解析到的，其次 BoxJS 填的账号名），没有就显示「账号1/账号2」
+function displayName(acct) {
+  return cookieUsername($prefs.valueForKey(acct.cookieKey)) ||
+    $prefs.valueForKey(acct.userKey) || acct.label;
+}
+
 async function loginWithPassword(acct, username, password) {
   // 自定义登录（2026-12-12 抓包实测）：POST admin-ajax.php action=user_login
   const loginUrl = BASE + "/wp-admin/admin-ajax.php";
@@ -176,10 +182,10 @@ async function loginWithPassword(acct, username, password) {
   const set = collectSetCookies(r.headers);
   if (/wordpress_logged_in/.test(set)) {
     $prefs.setValueForKey(set, acct.cookieKey);
-    console.log("喵喵iOS签到（" + acct.label + "）：密码登录成功，Cookie 已更新");
+    console.log("喵喵iOS签到（" + displayName(acct) + "）：密码登录成功，Cookie 已更新");
     return set;
   }
-  console.log("喵喵iOS签到（" + acct.label + "）：密码登录未拿到登录 Cookie，HTTP " + r.statusCode + "，响应片段：" + String(r.body || "").slice(0, 200));
+  console.log("喵喵iOS签到（" + displayName(acct) + "）：密码登录未拿到登录 Cookie，HTTP " + r.statusCode + "，响应片段：" + String(r.body || "").slice(0, 200));
   return null;
 }
 
@@ -205,13 +211,13 @@ async function signAccount(acct) {
   if (!cookie && hasPassword) {
     cookie = await loginWithPassword(acct, username, password);
     if (!cookie) {
-      notify("喵喵iOS签到", "❌ 登录失败", acct.label + " · 密码登录没成功，检查 BoxJS 账号密码，或打开喵喵iOS 页面抓 Cookie");
+      notify("喵喵iOS签到", "❌ 登录失败", displayName(acct) + " · 密码登录没成功，检查 BoxJS 账号密码，或打开喵喵iOS 页面抓 Cookie");
       return;
     }
   }
   let nonce = await fetchNonce(cookie);
   if (!nonce && hasPassword) {
-    console.log("喵喵iOS签到（" + acct.label + "）：Cookie 可能失效，尝试密码重新登录");
+    console.log("喵喵iOS签到（" + displayName(acct) + "）：Cookie 可能失效，尝试密码重新登录");
     const fresh = await loginWithPassword(acct, username, password);
     if (fresh) {
       cookie = fresh;
@@ -219,7 +225,7 @@ async function signAccount(acct) {
     }
   }
   if (!nonce) {
-    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · 页面里没找到 nonce，打开喵喵iOS 重新登录后再试");
+    notify("喵喵iOS签到", "❌ 签到失败", displayName(acct) + " · 页面里没找到 nonce，打开喵喵iOS 重新登录后再试");
     return;
   }
   await sleep(1500 + Math.floor(Math.random() * 3500));
@@ -230,13 +236,13 @@ async function signAccount(acct) {
     r = await httpPost(BASE + "/wp-admin/admin-ajax.php", cookie, "action=user_qiandao&nonce=" + nonce);
   }
   if (!r) {
-    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · 签到请求无响应");
+    notify("喵喵iOS签到", "❌ 签到失败", displayName(acct) + " · 签到请求无响应");
     return;
   }
   let res = parseSignResult(r.body);
   if (!res.ok && (res.authOrNonce || /nonce|过期|失效|invalid/i.test(res.text))) {
     // nonce 可能轮换或登录态半失效：先重抓 nonce 再签一次，仍失败且有密码则重登录后再签
-    console.log("喵喵iOS签到（" + acct.label + "）：nonce/登录态可能失效，重抓 nonce 后重试");
+    console.log("喵喵iOS签到（" + displayName(acct) + "）：nonce/登录态可能失效，重抓 nonce 后重试");
     const freshNonce = await fetchNonce(cookie);
     if (freshNonce && freshNonce !== nonce) {
       await sleep(1500 + Math.floor(Math.random() * 3500)); // 与主路径一致：拿到 nonce 后停顿再点签到
@@ -244,7 +250,7 @@ async function signAccount(acct) {
       if (r2) res = parseSignResult(r2.body);
     }
     if (!res.ok && res.authOrNonce && hasPassword) {
-      console.log("喵喵iOS签到（" + acct.label + "）：重登录后重试");
+      console.log("喵喵iOS签到（" + displayName(acct) + "）：重登录后重试");
       const fresh = await loginWithPassword(acct, username, password);
       if (fresh) {
         cookie = fresh;
@@ -259,10 +265,10 @@ async function signAccount(acct) {
   if (res.ok) {
     $prefs.setValueForKey(todayStr(), acct.lastKey);
     const sub = res.already ? "✅ 今日已签到" : "✅ 签到成功" + (res.coin != null ? " +" + res.coin + " 积分" : "");
-    const body = acct.label + (res.total != null ? " · 余额 " + res.total : " · " + res.text);
+    const body = displayName(acct) + (res.total != null ? " · 余额 " + res.total : " · " + res.text);
     notify("喵喵iOS签到", sub, body);
   } else {
-    notify("喵喵iOS签到", "❌ 签到失败", acct.label + " · " + res.text);
+    notify("喵喵iOS签到", "❌ 签到失败", displayName(acct) + " · " + res.text);
   }
 }
 
@@ -294,7 +300,7 @@ async function signIn() {
   let first = true;
   for (const acct of pending) {
     if ($prefs.valueForKey(acct.lastKey) === todayStr()) {
-      console.log("喵喵iOS签到（" + acct.label + "）：延迟期间已签，跳过");
+      console.log("喵喵iOS签到（" + displayName(acct) + "）：延迟期间已签，跳过");
       continue;
     }
     if (!first) {
@@ -309,7 +315,7 @@ async function signIn() {
   $done();
 }
 
-// 抓 Cookie：先判断属于哪个账号再存，绝不把 iWong 的 Cookie 覆盖账号1
+// 抓 Cookie：先判断属于哪个账号再存，绝不把一个账号的 Cookie 覆盖另一个账号
 function captureCookie(cookie) {
   const name = cookieUsername(cookie);
   const lower = name ? name.toLowerCase() : null;
@@ -326,10 +332,6 @@ function captureCookie(cookie) {
         break;
       }
     }
-    if (!target && lower === "iwong") {
-      target = ACCOUNTS[1];
-      how = "用户名是 iWong";
-    }
   }
   if (!target) {
     // 解析不出或匹配不上：保守存账号2槽位，绝不动账号1，并在通知里写清
@@ -340,7 +342,7 @@ function captureCookie(cookie) {
   if (old !== cookie) {
     $prefs.setValueForKey(cookie, target.cookieKey);
     notify("喵喵iOS签到", "Cookie 已抓到",
-      how + "，已存到" + (target === ACCOUNTS[0] ? "账号1" : "账号2（iWong）") +
+      how + "，已存到" + (target === ACCOUNTS[0] ? "账号1" : "账号2") +
       (old ? "，Cookie 已更新" : "，自动签到已就绪"));
   }
 }
