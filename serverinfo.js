@@ -376,7 +376,7 @@ function buildBasic(ip, data) {
     actual: cc ? (flag(cc) + " [" + cc + "] " + clean(profile.country)).trim() : clean(profile.country),
     registered: regCode ? ("[" + regCode + "] " + (clean(profile.regName) || (regCode === cc ? clean(profile.country) : ""))).trim() : "",
     city: profile.city.slice(0, 2).join(" · "),
-    coords: hasCoord ? profile.lat.toFixed(3) + ", " + profile.lon.toFixed(3) : "",
+    coords: hasCoord ? dms(profile.lat, "N", "S") + ", " + dms(profile.lon, "E", "W") : "",
     nature: nature,
     residential: data.ippure && !data.ippureMismatch ? boolOrNull(data.ippure.isResidential) : null
   };
@@ -541,11 +541,14 @@ function buildAudit(data, ipqsSkipped) {
 
 /* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:3px">▌' +
+  return '<div style="margin-top:7px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:2px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function para(html) {
-  return '<div style="font-size:13px;line-height:1.45;margin-bottom:2px">' + html + "</div>";
+  return '<div style="font-size:12.5px;line-height:1.4">' + html + "</div>";
+}
+function row(label, value) { // 原版排版：标签灰字、值黑字，一项一行
+  return para('<span style="color:#8e8e93">' + esc(label) + "</span>&nbsp;&nbsp;" + value);
 }
 function muted(text) {
   return '<div style="color:#8e8e93;font-size:11px;line-height:1.4;margin-bottom:2px">' + esc(text) + "</div>";
@@ -564,45 +567,44 @@ function render(ip, data) {
   const audit = buildAudit(data, risks.ipqsSkipped);
   const probe = data.probe || { matched: 0, total: 0, unique: 0 };
 
-  let html = '<div style="font-family:-apple-system;font-size:13px;line-height:1.45;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:12.5px;line-height:1.4;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：IP+徽章一行，地区+城市一行，ASN 一行
   const badges = [basic.nature, basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
     .filter(Boolean).join(" · ");
-  html += '<div style="font-size:19px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
+  html += '<div style="font-size:18px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
     (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
   const place = [basic.actual, basic.city].filter(Boolean).join(" · ");
   if (place) html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
   const asnLine = [basic.asn, basic.org, nodeName].filter(Boolean).join(" · ");
   if (asnLine) html += '<div style="color:#8e8e93;font-size:11px">' + esc(asnLine) + "</div>";
 
-  // 基础信息：合并成两行
-  const basicParts = [];
-  if (basic.route) basicParts.push("网段 " + basic.route);
-  if (basic.tz) basicParts.push("时区 " + basic.tz);
-  if (basic.registered) basicParts.push("注册 " + basic.registered);
-  if (basic.coords) basicParts.push(basic.coords);
-  if (basic.source) basicParts.push("来源 " + basic.source);
-  html += section("基础信息", basicParts.length
-    ? para(esc(basicParts.join(" · "))) : muted("无可验证的基础信息"));
+  // 基础信息：一项一行（原版顺序）
+  const basicRows = [
+    ["来源", basic.source], ["网段", basic.route], ["时区", basic.tz],
+    ["注册地", basic.registered], ["坐标", basic.coords]
+  ].filter((r) => r[1]);
+  html += section("基础信息", basicRows.length
+    ? basicRows.map((r) => row(r[0], esc(r[1]))).join("") : muted("无可验证的基础信息"));
 
-  // 类型：同类合并，一段排完（使用/公司相同只写一次）
-  html += section("IP 类型", types.length ? para(types.map((t) => {
-    const v = t.usage && t.company && t.usage !== t.company ? t.usage + "/" + t.company : (t.usage || t.company);
-    return "<b>" + esc(shortName(t.name)) + "</b> " + esc(v);
-  }).join(" · ")) : muted("无可验证的网络类型"));
+  // IP 类型：一源一行，使用/公司标签灰字
+  html += section("IP 类型属性", types.length ? types.map((t) => {
+    const parts = [];
+    if (t.usage) parts.push('<span style="color:#8e8e93">使用</span> ' + esc(t.usage));
+    if (t.company && t.company !== t.usage) parts.push('<span style="color:#8e8e93">公司</span> ' + esc(t.company));
+    return para("<b>" + esc(t.name) + "</b>&nbsp;&nbsp;" + parts.join("&nbsp;&nbsp;"));
+  }).join("") : muted("无可验证的网络类型"));
 
-  // 风险评分：一段排完，短名+分数+短标签
+  // 风险评分：一源一行，● 名称 分数·等级
   const avail = risks.rows.filter((r) => r.available);
   const unavail = risks.rows.filter((r) => !r.available).map((r) => shortName(r.name));
-  let riskHtml = avail.length ? para(avail.map((r) => {
+  let riskHtml = avail.length ? avail.map((r) => {
     const color = riskColor(r.severity);
-    const label = r.label.replace("风险", "");
-    return '<span style="color:' + color + '">●</span><b>' + esc(shortName(r.name)) +
-      '</b> <span style="color:' + color + ';font-weight:600">' +
-      esc([r.detail, label].filter(Boolean).join(" ")) + "</span>";
-  }).join(" · ")) : muted("无可验证的风险评分");
-  if (unavail.length) riskHtml += muted("未返回：" + unavail.join("、"));
+    return para('<span style="color:' + color + '">●</span> <b>' + esc(r.name) +
+      '</b>&nbsp;&nbsp;<span style="color:' + color + ';font-weight:600">' +
+      esc([r.detail, r.label].filter(Boolean).join(" · ")) + "</span>");
+  }).join("") : muted("无可验证的风险评分");
+  if (unavail.length) riskHtml += muted("本次未返回：" + unavail.join("、"));
   html += section("风险评分", riskHtml);
 
   // 风险因素：跨源合并，命中带来源，未命中只列项
@@ -626,7 +628,7 @@ function render(ip, data) {
     if (clearKeys.length) {
       lines.push('<span style="color:#30d158">未命中 ' + esc(clearKeys.join("、")) + "</span>");
     }
-    factorHtml = para(lines.join("<br/>"));
+    factorHtml = lines.map(para).join("");
   } else {
     factorHtml = muted("无可验证的风险标记");
   }
@@ -637,8 +639,7 @@ function render(ip, data) {
     ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " 分流差异" : " 一致") : "";
   const auditParts = ["来源 " + audit.success.length + "/" + audit.total, probeText,
     audit.failed.length ? "未返回 " + audit.failed.map(shortName).join("、") : "全部返回",
-    audit.skipped.length ? "跳过 " + audit.skipped.join("、") : "",
-    audit.supplemental.length ? "补充 " + audit.supplemental.join("、") : ""].filter(Boolean);
+    audit.skipped.length ? "跳过 " + audit.skipped.join("、") : ""].filter(Boolean);
   html += section("数据状态", muted(auditParts.join(" · ")));
 
   html += "</div>";
