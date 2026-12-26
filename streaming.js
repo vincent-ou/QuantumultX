@@ -184,8 +184,8 @@ function section(title, content) {
   return '<div style="margin-top:8px"><div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:4px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
-function muted(text) {
-  return '<div style="color:#8e8e93;font-size:13px;line-height:1.4;margin-bottom:1px">' + esc(text) + "</div>";
+function muted(text) { // 左对齐上一行分区标题文字（▌ 之后）
+  return '<div style="color:#8e8e93;font-size:13px;line-height:1.4;margin-bottom:1px;margin-left:16px">' + esc(text) + "</div>";
 }
 function statusOf(r) {
   if (!r || r.state === "fail") return { icon: "●", label: "检测失败", color: "#ff9500" };
@@ -218,7 +218,7 @@ function item(name, r) { // ● 名称 解锁 国旗[地区]，下面一行灰�
     '<span style="color:' + s.color + '">' + s.icon + '</span> <b>' + esc(name) +
     '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' +
     esc(s.label) + region + "</span></div>" +
-    '<div style="color:#8e8e93;font-size:12.5px;line-height:1.3">' +
+    '<div style="color:#8e8e93;font-size:12.5px;line-height:1.3;margin-left:20px">' +
     esc(noteOf(name, r)) + "</div></div>";
 }
 function render(results) {
