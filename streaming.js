@@ -235,7 +235,7 @@ function render(results) {
   let html = '<div style="font-family:-apple-system;font-size:15px;line-height:1.4;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：解锁数一行，地区旗帜一行，灰字节点名一行（同纯净度摘要三行）
-  html += '<div style="font-size:20px;font-weight:800;line-height:1.2">解锁 ' + unlocked + "/" + results.length +
+  html += '<div style="font-size:23px;font-weight:800;line-height:1.2">解锁 ' + unlocked + "/" + results.length +
     (partial ? '&nbsp;<span style="color:#0A84FF;font-size:13.5px;font-weight:600">部分可用 ' + partial + "</span>" : "") + "</div>";
   if (regions.length) {
     html += '<div style="font-weight:600;margin-top:4px">' +
