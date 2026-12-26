@@ -7,7 +7,7 @@
    - Dazn / Discovery+ / Paramount+ / Disney+ / ChatGPT / Netflix / YouTube Premium / TikTok
    - 状态：解锁 / 部分可用 / 不可用 / 检测失败 / 检测超时，带地区
    - 界面与节点纯净度详情配套：摘要解锁 X/8、地区旗帜行、灰字节点名，
-     ▌流媒体与 AI 单分区，✅/❌/🟠 图标+名称+状态，每项下面一行灰字说明
+     ▌流媒体与 AI 单分区，● 圆圈配色+名称+状态+国旗[地区]，每项下面一行灰字说明
 
    任务行（手动添加到 task_local，远程 snippet 里的 task 不生效）：
    event-interaction https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/streaming.js, tag=流媒体服务查询, img-url=arrowtriangle.right.square.system, enabled=true
@@ -179,7 +179,7 @@ function checkTikTok() {
   });
 }
 /* ---------- 渲染（与节点纯净度详情配套：摘要解锁 X/8、地区旗帜行、灰字节点名，
-   ▌流媒体与 AI 单分区，✅/❌/🟠 图标+名称+解锁/不可用/检测失败，每项下面一行灰字说明） ---------- */
+   ▌流媒体与 AI 单分区，● 圆圈配色+名称+解锁/不可用/检测失败+国旗[地区]，每项下面一行灰字说明） ---------- */
 function section(title, content) {
   return '<div style="margin-top:14px"><div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:6px">▌' +
     esc(title) + "</div>" + content + "</div>";
@@ -188,11 +188,11 @@ function muted(text) {
   return '<div style="color:#8e8e93;font-size:13px;line-height:1.7;margin-bottom:2px">' + esc(text) + "</div>";
 }
 function statusOf(r) {
-  if (!r || r.state === "fail") return { icon: "🟠", label: "检测失败", color: "#ff9500" };
-  if (r.state === "timeout") return { icon: "🟠", label: "检测超时", color: "#ff9500" };
-  if (r.state === "no") return { icon: "❌", label: "不可用", color: "#ff453a" };
-  if (r.state === "partial") return { icon: "🟠", label: "部分可用", color: "#ff9500" };
-  return { icon: "✅", label: "解锁", color: "#00a67d" };
+  if (!r || r.state === "fail") return { icon: "●", label: "检测失败", color: "#ff9500" };
+  if (r.state === "timeout") return { icon: "●", label: "检测超时", color: "#ff9500" };
+  if (r.state === "no") return { icon: "●", label: "不可用", color: "#ff453a" };
+  if (r.state === "partial") return { icon: "●", label: "部分可用", color: "#ff9500" };
+  return { icon: "●", label: "解锁", color: "#00a67d" };
 }
 function noteOf(name, r) { // 每项下面灰字：判定依据 / 受限原因
   if (!r || r.state === "fail") return "请求无响应";
@@ -210,12 +210,12 @@ function noteOf(name, r) { // 每项下面灰字：判定依据 / 受限原因
   if (name === "TikTok") return "页面地区字段";
   return "";
 }
-function item(name, r) { // ✅ 名称 解锁 · [地区]，下面一行灰字说明
+function item(name, r) { // ● 名称 解锁 国旗[地区]，下面一行灰字说明
   const s = statusOf(r);
   const region = r && r.region && (r.state === "ok" || r.state === "full" || r.state === "partial")
-    ? " · [" + esc(r.region) + "]" : "";
+    ? " " + flagEmoji(r.region) + " [" + esc(r.region) + "]" : "";
   return '<div style="margin-bottom:5px"><div style="font-size:15px;line-height:1.55">' +
-    s.icon + " <b>" + esc(name) +
+    '<span style="color:' + s.color + '">' + s.icon + '</span> <b>' + esc(name) +
     '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' +
     esc(s.label) + region + "</span></div>" +
     '<div style="color:#8e8e93;font-size:12.5px;line-height:1.45">' +
