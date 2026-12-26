@@ -18,6 +18,7 @@ const PREF = {
   coinNum: "bilibili_coin_num",
   silverOn: "bilibili_silver_on",
   captureMark: "bilibili_capture_mark",
+  gaia: "bilibili_gaia_enrolled",
 };
 const DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
@@ -51,9 +52,11 @@ function capture() {
     const old = prefGet(PREF.cookie);
     // 设备指纹固定用 Safari 真实 buvid3/buvid4/b_nut/_uuid（有浏览历史）；
     // spi 新生成的 buvid 无历史，分享会被判账号异常 -403（上游 A/B 实测），绝不覆盖真实指纹
+    // 已存指纹一律保留旧值：Safari 轮换出的新 buvid 无服务端设备档案，
+    // 与旧 _uuid 配对错位会让分享 -403（2026-12-26 复发）；只更新登录字段
     for (const f of ["buvid3", "buvid4", "b_nut", "_uuid", "bili_ticket"]) {
       const oldV = cookieField(old, f);
-      if (oldV && !cookieField(cookie, f)) cookie += "; " + f + "=" + oldV;
+      if (oldV) cookie = cookie.replace(new RegExp("(^|;\\s*)" + f + "=[^;]*"), "").replace(/^;\s*/, "") + "; " + f + "=" + oldV;
     }
     const buvid3 = cookieField(cookie, "buvid3");
     // 抓到的 Cookie 和已存的完全相同时也要给确认标记（否则浏览半天没通知，以为没抓到）；
@@ -223,16 +226,54 @@ async function getWbiMixin() {
   if (nav && nav.wbi_img) WBI_MIXIN = wbiMixinKey(nav.wbi_img.img_url, nav.wbi_img.sub_url);
   return WBI_MIXIN;
 }
+
+// ---------- gaia 设备建档（上游 BiliBiliToolPro PR#1214 实测） ----------
+// buvid 无服务端设备档案时 share/add 返回 -403 账号异常；ExClimbWuzhi 上报一次建档。
+// 以 buvid3 摘要为标记只报一次，绝不每日刷新指纹。模板为真实浏览器特征快照，
+// UA 必须与模板一致（Edge/Win），动态字段 5062/03bf/39c8/df35 每次替换。
+const GAIA_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0";
+const GAIA_TEMPLATE = "{\"3064\":1,\"5062\":\"1789442985458\",\"03bf\":\"https%3A%2F%2Fwww.bilibili.com%2F\",\"39c8\":\"333.1007.fp.risk\",\"34f1\":\"\",\"d402\":\"\",\"654a\":\"\",\"6e7c\":\"801x956\",\"3c43\":{\"2673\":0,\"5766\":24,\"6527\":0,\"7003\":1,\"807e\":1,\"b8ce\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0\",\"641c\":0,\"07a4\":\"zh-CN\",\"1c57\":32,\"0bd0\":6,\"748e\":[1920,1080],\"d61f\":[1920,1032],\"fc9d\":-480,\"6aa9\":\"Asia/Shanghai\",\"75b8\":1,\"3b21\":1,\"8a1c\":0,\"d52f\":\"not available\",\"adca\":\"Win32\",\"80c9\":[[\"PDF Viewer\",\"Portable Document Format\",[[\"application/pdf\",\"pdf\"],[\"text/pdf\",\"pdf\"]]],[\"Chrome PDF Viewer\",\"Portable Document Format\",[[\"application/pdf\",\"pdf\"],[\"text/pdf\",\"pdf\"]]],[\"Chromium PDF Viewer\",\"Portable Document Format\",[[\"application/pdf\",\"pdf\"],[\"text/pdf\",\"pdf\"]]],[\"Microsoft Edge PDF Viewer\",\"Portable Document Format\",[[\"application/pdf\",\"pdf\"],[\"text/pdf\",\"pdf\"]]],[\"WebKit built-in PDF\",\"Portable Document Format\",[[\"application/pdf\",\"pdf\"],[\"text/pdf\",\"pdf\"]]]],\"13ab\":\"4PqbAAAAAElFTkSuQmCC\",\"bfe9\":\"//TgNIfAAAAAZJREFUAwBde+3wgcxEHQAAAABJRU5ErkJggg==\",\"a3c1\":[\"extensions:ANGLE_instanced_arrays;EXT_blend_minmax;EXT_clip_control;EXT_color_buffer_half_float;EXT_depth_clamp;EXT_disjoint_timer_query;EXT_float_blend;EXT_frag_depth;EXT_polygon_offset_clamp;EXT_shader_texture_lod;EXT_texture_compression_bptc;EXT_texture_compression_rgtc;EXT_texture_filter_anisotropic;EXT_texture_mirror_clamp_to_edge;EXT_sRGB;KHR_parallel_shader_compile;OES_element_index_uint;OES_fbo_render_mipmap;OES_standard_derivatives;OES_texture_float;OES_texture_float_linear;OES_texture_half_float;OES_texture_half_float_linear;OES_vertex_array_object;WEBGL_blend_func_extended;WEBGL_color_buffer_float;WEBGL_compressed_texture_s3tc;WEBGL_compressed_texture_s3tc_srgb;WEBGL_debug_renderer_info;WEBGL_debug_shaders;WEBGL_depth_texture;WEBGL_draw_buffers;WEBGL_lose_context;WEBGL_multi_draw;WEBGL_polygon_mode\",\"webgl aliased line width range:[1, 1]\",\"webgl aliased point size range:[1, 1024]\",\"webgl alpha bits:8\",\"webgl antialiasing:yes\",\"webgl blue bits:8\",\"webgl depth bits:24\",\"webgl green bits:8\",\"webgl max anisotropy:16\",\"webgl max combined texture image units:32\",\"webgl max cube map texture size:16384\",\"webgl max fragment uniform vectors:1024\",\"webgl max render buffer size:16384\",\"webgl max texture image units:16\",\"webgl max texture size:16384\",\"webgl max varying vectors:30\",\"webgl max vertex attribs:16\",\"webgl max vertex texture image units:16\",\"webgl max vertex uniform vectors:4095\",\"webgl max viewport dims:[32767, 32767]\",\"webgl red bits:8\",\"webgl renderer:WebKit WebGL\",\"webgl shading language version:WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)\",\"webgl stencil bits:0\",\"webgl vendor:WebKit\",\"webgl version:WebGL 1.0 (OpenGL ES 2.0 Chromium)\",\"webgl unmasked vendor:Google Inc. (NVIDIA)\",\"webgl unmasked renderer:ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002520) Direct3D11 vs_5_0 ps_5_0, D3D11)\",\"webgl vertex shader high float precision:23\",\"webgl vertex shader high float precision rangeMin:127\",\"webgl vertex shader high float precision rangeMax:127\",\"webgl vertex shader medium float precision:23\",\"webgl vertex shader medium float precision rangeMin:127\",\"webgl vertex shader medium float precision rangeMax:127\",\"webgl vertex shader low float precision:23\",\"webgl vertex shader low float precision rangeMin:127\",\"webgl vertex shader low float precision rangeMax:127\",\"webgl fragment shader high float precision:23\",\"webgl fragment shader high float precision rangeMin:127\",\"webgl fragment shader high float precision rangeMax:127\",\"webgl fragment shader medium float precision:23\",\"webgl fragment shader medium float precision rangeMin:127\",\"webgl fragment shader medium float precision rangeMax:127\",\"webgl fragment shader low float precision:23\",\"webgl fragment shader low float precision rangeMin:127\",\"webgl fragment shader low float precision rangeMax:127\",\"webgl vertex shader high int precision:0\",\"webgl vertex shader high int precision rangeMin:31\",\"webgl vertex shader high int precision rangeMax:30\",\"webgl vertex shader medium int precision:0\",\"webgl vertex shader medium int precision rangeMin:31\",\"webgl vertex shader medium int precision rangeMax:30\",\"webgl vertex shader low int precision:0\",\"webgl vertex shader low int precision rangeMin:31\",\"webgl vertex shader low int precision rangeMax:30\",\"webgl fragment shader high int precision:0\",\"webgl fragment shader high int precision rangeMin:31\",\"webgl fragment shader high int precision rangeMax:30\",\"webgl fragment shader medium int precision:0\",\"webgl fragment shader medium int precision rangeMin:31\",\"webgl fragment shader medium int precision rangeMax:30\",\"webgl fragment shader low int precision:0\",\"webgl fragment shader low int precision rangeMin:31\",\"webgl fragment shader low int precision rangeMax:30\"],\"6bc5\":\"Google Inc. (NVIDIA)~ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Laptop GPU (0x00002520) Direct3D11 vs_5_0 ps_5_0, D3D11)\",\"ed31\":0,\"72bd\":0,\"097b\":0,\"52cd\":[10,0,0],\"a658\":[\"Arial\",\"Arial Black\",\"Arial Narrow\",\"Calibri\",\"Cambria\",\"Cambria Math\",\"Comic Sans MS\",\"Consolas\",\"Courier\",\"Courier New\",\"Georgia\",\"Helvetica\",\"Impact\",\"Lucida Console\",\"Lucida Sans Unicode\",\"Microsoft Sans Serif\",\"MS Gothic\",\"MS PGothic\",\"MS Sans Serif\",\"MS Serif\",\"Palatino Linotype\",\"Segoe Print\",\"Segoe Script\",\"Segoe UI\",\"Segoe UI Light\",\"Segoe UI Semibold\",\"Segoe UI Symbol\",\"Tahoma\",\"Times\",\"Times New Roman\",\"Trebuchet MS\",\"Verdana\",\"Wingdings\"],\"d02f\":\"124.04347527516074\"},\"54ef\":\"{\\\"b_ut\\\":\\\"5\\\",\\\"home_version\\\":\\\"V8\\\",\\\"in_new_ab\\\":true,\\\"ab_version\\\":{\\\"for_ai_home_version\\\":\\\"V8\\\",\\\"rcmd_timeout_config\\\":\\\"550\\\"},\\\"ab_split_num\\\":{\\\"for_ai_home_version\\\":111,\\\"rcmd_timeout_config\\\":65},\\\"uniq_page_id\\\":\\\"682530328781\\\",\\\"is_modern\\\":true}\",\"8b94\":\"\",\"df35\":\"73A2A10D2-D1052-10D3C-2978-10AFBB4A27D91021955infoc\",\"07a4\":\"zh-CN\",\"5f45\":null,\"db46\":0}";
+function genUuid() {
+  const h = () => Math.floor(Math.random() * 65536).toString(16).toUpperCase().padStart(4, "0");
+  return h() + h() + "-" + h() + "-" + h() + "-" + h() + "-" + h() + h() + h() + "infoc";
+}
+async function ensureGaiaEnrolled() {
+  const buvid3 = cookieField(COOKIE, "buvid3");
+  if (!buvid3) return;
+  if (prefGet(PREF.gaia) === md5hex(buvid3) && cookieField(COOKIE, "_uuid")) return;
+  let uuid = cookieField(COOKIE, "_uuid") || genUuid();
+  const payload = JSON.parse(GAIA_TEMPLATE);
+  payload["5062"] = String(Date.now());
+  payload["03bf"] = "https%3A%2F%2Fwww.bilibili.com%2F";
+  payload["39c8"] = "333.1007.fp.risk";
+  payload["df35"] = uuid;
+  const screens = [[1920,1080,1048],[1600,900,868],[1536,864,832],[1440,900,868],[2560,1440,1408]];
+  const sc = screens[Math.floor(Math.random() * screens.length)];
+  if (payload["3c43"]) { payload["3c43"]["748e"] = [sc[0], sc[1]]; payload["3c43"]["d61f"] = [sc[0], sc[2]]; }
+  const cookieWithUuid = cookieField(COOKIE, "_uuid") ? COOKIE : COOKIE + "; _uuid=" + uuid;
+  const r = await req("POST", "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi",
+    JSON.stringify({ payload: JSON.stringify(payload) }),
+    { "User-Agent": GAIA_UA, "Cookie": cookieWithUuid, "Content-Type": "application/json" });
+  if (r && r.json && r.json.code === 0) {
+    COOKIE = cookieWithUuid;
+    prefSet(PREF.cookie, COOKIE);
+    prefSet(PREF.gaia, md5hex(buvid3));
+    log("gaia 设备建档成功");
+  } else log("gaia 设备建档失败" + (r && r.json ? "（" + r.json.code + " " + (r.json.message || "") + "）" : ""));
+}
 const DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 async function doShare(v) {
   // 上游现行结论：-403 是账号级风控标记，绑定 buvid 设备档案；spi 新 buvid 无浏览历史必拒，
   // 必须固定 Safari 真实 buvid；-403 后重试/换指纹只会加重标记，所以只试一次。
   if (!cookieField(COOKIE, "buvid3")) log("警告：Cookie 无 buvid3，分享大概率 -403，请 Safari 桌面版打开视频页重抓");
+  await ensureGaiaEnrolled();
   await ensureBiliTicket();
   // 分享前先打开视频（上游同款），Referer 用视频页，UA 用桌面版与 device=pc 一致
   const ua = /Macintosh|Windows/.test(UA) ? UA : DESKTOP_UA;
   const referer = "https://www.bilibili.com/video/" + (v.bvid || ("av" + v.aid)) + "/";
-  await req("GET", "https://api.bilibili.com/x/web-interface/view?aid=" + v.aid, null,
+  const mixin = await getWbiMixin();
+  const viewQuery = mixin ? wbiSignQuery({ aid: v.aid }, mixin) : "aid=" + v.aid;
+  await req("GET", "https://api.bilibili.com/x/web-interface/view?" + viewQuery, null,
     { "User-Agent": ua, "Referer": referer });
   await humanGap();
   const localeQuery = "x-bili-locale-json=" + encodeURIComponent(JSON.stringify({ c_locale: { language: "zh", script: "Hans" }, always_translate: false })) +
@@ -240,7 +281,7 @@ async function doShare(v) {
   const bodyParams = { aid: v.aid, eab_x: "2", ramval: "0", source: "web_normal", ga: "1", csrf: CSRF };
   const r = await req("POST", "https://api.bilibili.com/x/web-interface/share/add?" + localeQuery,
     form(bodyParams), { "User-Agent": ua, "Referer": referer });
-  if (r && r.json && r.json.code === -403) log("分享 -403（账号级风控标记），不重试不换指纹，明天再试");
+  if (r && r.json && r.json.code === -403) log("分享 -403（" + (r.json.message || "账号异常") + "）buvid3=" + !!cookieField(COOKIE, "buvid3") + " _uuid=" + !!cookieField(COOKIE, "_uuid") + " gaia=" + (prefGet(PREF.gaia) === md5hex(cookieField(COOKIE, "buvid3"))) + "，不重试不换指纹，明天再试");
   return r;
 }
 
