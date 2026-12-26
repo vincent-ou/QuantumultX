@@ -6,7 +6,7 @@
    - 在 QX 节点列表长按节点触发，$environment.params 为节点名，作为 policy 走该节点查询
    - Dazn / Discovery+ / Paramount+ / Disney+ / ChatGPT / Netflix / YouTube Premium / TikTok
    - 状态：支持 / 完整支持 / 支持自制剧集 / 未支持 / 检测失败 / 检测超时，带地区旗帜
-   - 界面与节点纯净度详情配套统一：摘要三行、▌分区、配色、字号、节点名位置一致，紧凑单列一屏显示
+   - 界面按原版格式：虚线分隔、每项一行居中粗体名：状态、底部红字节点名
 
    任务行（手动添加到 task_local，远程 snippet 里的 task 不生效）：
    event-interaction https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/streaming.js, tag=流媒体服务查询, img-url=arrowtriangle.right.square.system, enabled=true
@@ -177,61 +177,27 @@ function checkTikTok() {
     return ["HK", "CN", "IN"].indexOf(region) >= 0 ? NO : ok(region);
   });
 }
-/* ---------- 渲染（与节点纯净度详情配套统一：紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
-function section(title, content) {
-  return '<div style="margin-top:5px"><div style="color:#0A84FF;font-weight:700;font-size:12px;margin-bottom:1px">▌' +
-    esc(title) + "</div>" + content + "</div>";
-}
-function para(html) {
-  return '<div style="font-size:11px;line-height:1.32">' + html + "</div>";
-}
-function muted(text) {
-  return '<div style="color:#8e8e93;font-size:10px;line-height:1.32;margin-bottom:1px">' + esc(text) + "</div>";
-}
+/* ---------- 渲染（原版格式：虚线分隔、每项一行居中、底部红字节点名） ---------- */
 function statusOf(r) {
-  if (!r || r.state === "fail") return { label: "检测失败", color: "#8e8e93" };
-  if (r.state === "timeout") return { label: "检测超时", color: "#ff9500" };
-  if (r.state === "no") return { label: "未支持", color: "#ff3b30" };
-  if (r.state === "partial") return { label: "支持自制剧集", color: "#ff9500" };
-  return { label: r.state === "full" ? "完整支持" : "支持", color: "#00a67d" };
+  if (!r || r.state === "fail") return { label: "检测失败", icon: "❗" };
+  if (r.state === "timeout") return { label: "检测超时", icon: "🚦" };
+  if (r.state === "no") return { label: "未支持", icon: "🚫" };
+  if (r.state === "partial") return { label: "支持自制剧集", icon: "🎉" };
+  return { label: r.state === "full" ? "完整支持" : "支持", icon: "🎉" };
 }
 function item(name, r) {
   const s = statusOf(r);
-  const region = r && r.region ? " " + flagEmoji(r.region) + " [" + esc(r.region) + "]" : "";
-  return para('<span style="color:' + s.color + '">●</span> <b>' + esc(name) +
-    '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' + esc(s.label) + region + "</span>");
+  const region = r && r.region && (r.state === "ok" || r.state === "full" || r.state === "partial")
+    ? " ➟ ⟦" + flagEmoji(r.region) + "⟧" : "";
+  return '<div style="margin:10px 0"><b>' + esc(name) + ":</b> " + esc(s.label) + region + " " + s.icon + "</div>";
 }
 function render(results) {
-  const media = results.slice(0, 6), other = results.slice(6);
-  const unlocked = results.filter((x) => x.r && (x.r.state === "ok" || x.r.state === "full"));
-  const partial = results.filter((x) => x.r && x.r.state === "partial");
-  const unsupported = results.filter((x) => x.r && x.r.state === "no");
-  const failed = results.length - unlocked.length - partial.length - unsupported.length;
-  const regions = [];
-  unlocked.concat(partial).forEach((x) => {
-    if (x.r.region && regions.indexOf(x.r.region) < 0) regions.push(x.r.region);
-  });
-
-  let html = '<div style="font-family:-apple-system;font-size:11px;line-height:1.32;text-align:left;overflow-wrap:anywhere">';
-
-  // 摘要：解锁数+徽章一行，解锁地区一行，节点名灰字一行（位置与纯净度详情一致）
-  const badges = [partial.length ? "部分可用 " + partial.length : ""].filter(Boolean).join(" · ");
-  html += '<div style="font-size:16px;font-weight:800;line-height:1.2">解锁 ' + unlocked.length + "/" + results.length +
-    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:11px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
-  const place = regions.length
-    ? regions.map((cc) => flagEmoji(cc) + " [" + cc + "]").join(" · ") : "无解锁地区";
-  html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
-  html += '<div style="color:#8e8e93;font-size:10px">' + esc(nodeName) + "</div>";
-
-  html += section("流媒体", media.map((x) => item(x.name, x.r)).join(""));
-  html += section("AI 与社交", other.map((x) => item(x.name, x.r)).join(""));
-
-  // 数据状态：一行
-  const auditParts = ["检测成功 " + (results.length - failed) + "/" + results.length,
-    "未支持 " + unsupported.length,
-    failed ? "失败/超时 " + failed : "全部返回"].filter(Boolean);
-  html += section("数据状态", muted(auditParts.join(" · ")));
-
+  const dash = '<div style="color:#8e8e93;letter-spacing:2px;overflow:hidden;white-space:nowrap">----------------------------------------</div>';
+  let html = '<div style="font-family:-apple-system;font-size:15px;line-height:1.4;text-align:center">';
+  html += dash;
+  html += results.map((x) => item(x.name, x.r)).join("");
+  html += dash;
+  html += '<div style="color:#ff3b30;margin-top:8px">节点 ➟ ' + esc(nodeName) + "</div>";
   html += "</div>";
   $done({ title: "📺 流媒体服务查询", htmlMessage: html });
 }
@@ -250,9 +216,9 @@ function render(results) {
     { name: "Discovery+", r: discovery },
     { name: "Paramount+", r: paramount },
     { name: "Disney+", r: disney },
+    { name: "ChatGPT", r: chatgpt },
     { name: "Netflix", r: netflix },
     { name: "YouTube Premium", r: youtube },
-    { name: "ChatGPT", r: chatgpt },
     { name: "TikTok", r: tiktok }
   ]);
 })().catch((e) => {
