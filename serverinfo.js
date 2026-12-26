@@ -124,7 +124,7 @@ function typeText(t) {
   if (!t) return "";
   const parts = t.split("/").map((p) => TYPE_CN[p.trim().toLowerCase()] || "").filter(Boolean);
   const cn = parts.length ? parts.join("/") : (TYPE_CN[t.toLowerCase()] || "");
-  return cn || t;
+  return cn ? (cn === t ? cn : cn + " (" + t + ")") : t;
 }
 
 /* ---------- 出口 IP 多探针 ---------- */
@@ -541,17 +541,17 @@ function buildAudit(data, ipqsSkipped) {
 
 /* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:7px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:2px">▌' +
+  return '<div style="margin-top:5px"><div style="color:#0A84FF;font-weight:700;font-size:12px;margin-bottom:1px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function para(html) {
-  return '<div style="font-size:12.5px;line-height:1.4">' + html + "</div>";
+  return '<div style="font-size:11px;line-height:1.32">' + html + "</div>";
 }
 function row(label, value) { // 原版排版：标签灰字、值黑字，一项一行
   return para('<span style="color:#8e8e93">' + esc(label) + "</span>&nbsp;&nbsp;" + value);
 }
 function muted(text) {
-  return '<div style="color:#8e8e93;font-size:11px;line-height:1.4;margin-bottom:2px">' + esc(text) + "</div>";
+  return '<div style="color:#8e8e93;font-size:10px;line-height:1.32;margin-bottom:1px">' + esc(text) + "</div>";
 }
 function riskColor(sev) {
   return sev >= 4 ? "#8e0000" : sev >= 3 ? "#ff3b30" : sev >= 2 ? "#ff9500" : "#00a67d";
@@ -567,17 +567,17 @@ function render(ip, data) {
   const audit = buildAudit(data, risks.ipqsSkipped);
   const probe = data.probe || { matched: 0, total: 0, unique: 0 };
 
-  let html = '<div style="font-family:-apple-system;font-size:12.5px;line-height:1.4;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:11px;line-height:1.32;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：IP+徽章一行，地区+城市一行，ASN 一行
   const badges = [basic.nature, basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
     .filter(Boolean).join(" · ");
-  html += '<div style="font-size:18px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
-    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
+  html += '<div style="font-size:16px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
+    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:11px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
   const place = [basic.actual, basic.city].filter(Boolean).join(" · ");
   if (place) html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
   const asnLine = [basic.asn, basic.org, nodeName].filter(Boolean).join(" · ");
-  if (asnLine) html += '<div style="color:#8e8e93;font-size:11px">' + esc(asnLine) + "</div>";
+  if (asnLine) html += '<div style="color:#8e8e93;font-size:10px">' + esc(asnLine) + "</div>";
 
   // 基础信息：一项一行（原版顺序）
   const basicRows = [
@@ -587,12 +587,12 @@ function render(ip, data) {
   html += section("基础信息", basicRows.length
     ? basicRows.map((r) => row(r[0], esc(r[1]))).join("") : muted("无可验证的基础信息"));
 
-  // IP 类型：一源一行，使用/公司标签灰字
+  // IP 类型属性：一源一组（原版排版），源名加粗、使用/公司各一行
   html += section("IP 类型属性", types.length ? types.map((t) => {
-    const parts = [];
-    if (t.usage) parts.push('<span style="color:#8e8e93">使用</span> ' + esc(t.usage));
-    if (t.company && t.company !== t.usage) parts.push('<span style="color:#8e8e93">公司</span> ' + esc(t.company));
-    return para("<b>" + esc(t.name) + "</b>&nbsp;&nbsp;" + parts.join("&nbsp;&nbsp;"));
+    let g = para("<b>" + esc(t.name) + "</b>");
+    if (t.usage) g += row("使用", esc(t.usage));
+    if (t.company) g += row("公司", esc(t.company));
+    return g;
   }).join("") : muted("无可验证的网络类型"));
 
   // 风险评分：一源一行，● 名称 分数·等级
@@ -607,28 +607,24 @@ function render(ip, data) {
   if (unavail.length) riskHtml += muted("本次未返回：" + unavail.join("、"));
   html += section("风险评分", riskHtml);
 
-  // 风险因素：跨源合并，命中带来源，未命中只列项
+  // 风险因素：一源一组（原版排版），源名+旗帜、命中红/未命中绿各一行
   let factorHtml;
   if (factors.length) {
-    const hitMap = {}, clearSet = {};
-    factors.forEach((f) => {
+    const ORDER = ["IP2Location", "ipregistry", "IPinfo", "ip-api", "ipapi", "IPQS", "Scamalytics", "ipdata", "DB-IP"];
+    const sorted = factors.slice().sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+    factorHtml = sorted.map((f) => {
+      const hit = [], clear = [];
       Object.keys(f.checks).forEach((k) => {
         const v = boolOrNull(f.checks[k]);
-        if (v === true) (hitMap[k] = hitMap[k] || []).push(shortName(f.name));
-        if (v === false) clearSet[k] = true;
+        if (v === true) hit.push(k);
+        if (v === false) clear.push(k);
       });
-    });
-    const hitKeys = Object.keys(hitMap);
-    const clearKeys = Object.keys(clearSet).filter((k) => !hitMap[k]);
-    const lines = [];
-    if (hitKeys.length) {
-      lines.push('<span style="color:#ff453a;font-weight:600">命中 ' +
-        esc(hitKeys.map((k) => k + "(" + hitMap[k].join("/") + ")").join("、")) + "</span>");
-    }
-    if (clearKeys.length) {
-      lines.push('<span style="color:#30d158">未命中 ' + esc(clearKeys.join("、")) + "</span>");
-    }
-    factorHtml = lines.map(para).join("");
+      let g = para("<b>" + esc(f.name) + "</b>" +
+        (f.country ? " · " + flag(f.country) + " [" + esc(f.country) + "]" : ""));
+      if (hit.length) g += para('<span style="color:#ff453a;font-weight:600">命中 ' + esc(hit.join("、")) + "</span>");
+      if (clear.length) g += para('<span style="color:#30d158">未命中 ' + esc(clear.join("、")) + "</span>");
+      return g;
+    }).join("");
   } else {
     factorHtml = muted("无可验证的风险标记");
   }
