@@ -5,8 +5,9 @@
    说明：
    - 在 QX 节点列表长按节点触发，$environment.params 为节点名，作为 policy 走该节点查询
    - Dazn / Discovery+ / Paramount+ / Disney+ / ChatGPT / Netflix / YouTube Premium / TikTok
-   - 状态：支持 / 完整支持 / 支持自制剧集 / 未支持 / 检测失败 / 检测超时，带地区旗帜
-   - 界面与节点纯净度详情配套：▌分区、一项一行、标签灰值黑、状态配色
+   - 状态：解锁 / 部分可用 / 不可用 / 检测失败 / 检测超时，带地区代码
+   - 界面按纯净度图下半截流媒体段：▌分区、✅❌🟠 图标开头、名称加粗、
+     状态配色（解锁绿/不可用红/部分可用橙），每项下面一行灰字说明检测依据
 
    任务行（手动添加到 task_local，远程 snippet 里的 task 不生效）：
    event-interaction https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/streaming.js, tag=流媒体服务查询, img-url=arrowtriangle.right.square.system, enabled=true
@@ -177,7 +178,8 @@ function checkTikTok() {
     return ["HK", "CN", "IN"].indexOf(region) >= 0 ? NO : ok(region);
   });
 }
-/* ---------- 渲染（与 serverinfo.js 配套：▌分区、一项一行、标签灰值黑、状态配色） ---------- */
+/* ---------- 渲染（按纯净度图下半截流媒体段：▌分区、✅❌🟠 开头、名称加粗、
+   状态配色解锁绿/不可用红/部分可用橙，每项下面一行灰字说明） ---------- */
 function section(title, content) {
   return '<div style="margin-top:5px"><div style="color:#0A84FF;font-weight:700;font-size:12px;margin-bottom:1px">▌' +
     esc(title) + "</div>" + content + "</div>";
@@ -192,19 +194,40 @@ function muted(text) {
   return '<div style="color:#8e8e93;font-size:10px;line-height:1.32;margin-bottom:1px">' + esc(text) + "</div>";
 }
 function statusOf(r) {
-  if (!r || r.state === "fail") return { label: "检测失败", color: "#8e8e93" };
-  if (r.state === "timeout") return { label: "检测超时", color: "#ff9500" };
-  if (r.state === "no") return { label: "未支持", color: "#ff3b30" };
-  if (r.state === "partial") return { label: "支持自制剧集", color: "#ff9500" };
-  return { label: r.state === "full" ? "完整支持" : "支持", color: "#00a67d" };
+  if (!r || r.state === "fail") return { icon: "🟠", label: "检测失败", color: "#ff9500" };
+  if (r.state === "timeout") return { icon: "🟠", label: "检测超时", color: "#ff9500" };
+  if (r.state === "no") return { icon: "❌", label: "不可用", color: "#ff453a" };
+  if (r.state === "partial") return { icon: "🟠", label: "部分可用", color: "#ff9500" };
+  return { icon: "✅", label: "解锁", color: "#00a67d" };
 }
-function item(name, r) { // ● 名称 状态 地区，一项一行（同纯净度风险评分行）
+// 每项下面一行灰字：说明判定依据（按各检测实际读的字段/状态码写，不编造）
+const NOTES = {
+  "Dazn": { ok: "GeolocatedCountry 地区字段", no: "地区受限" },
+  "Discovery+": { ok: "currentLocationTerritory", no: "非美区领地 · 地区受限" },
+  "Paramount+": { ok: "首页可访问", no: "首页重定向 · 地区受限" },
+  "Disney+": { ok: "inSupportedLocation=true", no: "地区受限" },
+  "ChatGPT": { ok: "trace 地区字段", no: "地区受限" },
+  "Netflix": { ok: "测试片可播", partial: "测试片不可用（仅自制剧）", no: "地区受限" },
+  "YouTube Premium": { ok: "Premium 页面及地区字段", no: "Premium 地区不可用" },
+  "TikTok": { ok: "页面地区字段", no: "地区受限" }
+};
+function noteOf(name, r) {
+  if (!r || r.state === "fail") return "请求无响应";
+  if (r.state === "timeout") return "请求超时";
+  const n = NOTES[name] || {};
+  if (r.state === "partial") return n.partial || "部分可用";
+  if (r.state === "no") return n.no || "地区受限";
+  return n.ok || "";
+}
+function item(name, r) { // ✅ 名称 状态 · [地区]，下面一行灰字说明（同图流媒体段）
   const s = statusOf(r);
   const region = r && r.region && (r.state === "ok" || r.state === "full" || r.state === "partial")
-    ? " " + flagEmoji(r.region) + " [" + esc(r.region) + "]" : "";
-  return para('<span style="color:' + s.color + '">●</span> <b>' + esc(name) +
+    ? " · [" + esc(r.region) + "]" : "";
+  return para(s.icon + " <b>" + esc(name) +
     '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' +
-    esc(s.label) + region + "</span>");
+    esc(s.label) + region + "</span>") +
+    '<div style="color:#8e8e93;font-size:10px;line-height:1.32;padding-left:1.7em">' +
+    esc(noteOf(name, r)) + "</div>";
 }
 function render(results) {
   const unlocked = results.filter((x) => x.r && (x.r.state === "ok" || x.r.state === "full")).length;
@@ -228,13 +251,10 @@ function render(results) {
   }
   html += '<div style="color:#8e8e93;font-size:10px">' + esc(nodeName) + "</div>";
 
-  const media = results.filter((x) => x.name !== "ChatGPT" && x.name !== "TikTok");
-  const ai = results.filter((x) => x.name === "ChatGPT" || x.name === "TikTok");
-  html += section("流媒体", media.map((x) => item(x.name, x.r)).join(""));
-  html += section("AI 与社交", ai.map((x) => item(x.name, x.r)).join(""));
+  html += section("流媒体与 AI", results.map((x) => item(x.name, x.r)).join(""));
 
   const auditParts = ["检测成功 " + (unlocked + partial + unsupported) + "/" + results.length,
-    unsupported ? "未支持 " + unsupported : "",
+    unsupported ? "不可用 " + unsupported : "",
     failed ? "失败/超时 " + failed : ""].filter(Boolean);
   html += section("数据状态", muted(auditParts.join(" · ")));
 
