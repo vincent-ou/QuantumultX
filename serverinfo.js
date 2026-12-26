@@ -541,17 +541,17 @@ function buildAudit(data, ipqsSkipped) {
 
 /* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:5px"><div style="color:#0A84FF;font-weight:700;font-size:12px;margin-bottom:1px">▌' +
+  return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:14px;margin-bottom:3px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function para(html) {
-  return '<div style="font-size:11px;line-height:1.32">' + html + "</div>";
+  return '<div style="font-size:12.5px;line-height:1.5">' + html + "</div>";
 }
 function row(label, value) { // 原版排版：标签灰字、值黑字，一项一行
   return para('<span style="color:#8e8e93">' + esc(label) + "</span>&nbsp;&nbsp;" + value);
 }
 function muted(text) {
-  return '<div style="color:#8e8e93;font-size:10px;line-height:1.32;margin-bottom:1px">' + esc(text) + "</div>";
+  return '<div style="color:#8e8e93;font-size:11.5px;line-height:1.5;margin-bottom:2px">' + esc(text) + "</div>";
 }
 function riskColor(sev) {
   return sev >= 4 ? "#8e0000" : sev >= 3 ? "#ff3b30" : sev >= 2 ? "#ff9500" : "#00a67d";
@@ -567,17 +567,17 @@ function render(ip, data) {
   const audit = buildAudit(data, risks.ipqsSkipped);
   const probe = data.probe || { matched: 0, total: 0, unique: 0 };
 
-  let html = '<div style="font-family:-apple-system;font-size:11px;line-height:1.32;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:12.5px;line-height:1.5;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：IP+徽章一行，地区+城市一行，ASN 一行
   const badges = [basic.nature, basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
     .filter(Boolean).join(" · ");
-  html += '<div style="font-size:16px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
-    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:11px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
+  html += '<div style="font-size:19px;font-weight:800;line-height:1.25">' + esc(basic.ip) +
+    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
   const place = [basic.actual, basic.city].filter(Boolean).join(" · ");
-  if (place) html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
+  if (place) html += '<div style="font-weight:600;margin-top:4px">' + esc(place) + "</div>";
   const asnLine = [basic.asn, basic.org, nodeName].filter(Boolean).join(" · ");
-  if (asnLine) html += '<div style="color:#8e8e93;font-size:10px">' + esc(asnLine) + "</div>";
+  if (asnLine) html += '<div style="color:#8e8e93;font-size:11.5px">' + esc(asnLine) + "</div>";
 
   // 基础信息：一项一行（原版顺序）
   const basicRows = [
