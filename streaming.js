@@ -181,11 +181,11 @@ function checkTikTok() {
 /* ---------- 渲染（与节点纯净度详情配套：摘要解锁 X/8、地区旗帜行、灰字节点名，
    ▌流媒体与 AI 单分区，● 圆圈配色+名称+解锁/不可用/检测失败+国旗[地区]，每项下面一行灰字说明） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:14px"><div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:6px">▌' +
+  return '<div style="margin-top:8px"><div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:4px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function muted(text) {
-  return '<div style="color:#8e8e93;font-size:13px;line-height:1.7;margin-bottom:2px">' + esc(text) + "</div>";
+  return '<div style="color:#8e8e93;font-size:13px;line-height:1.4;margin-bottom:1px">' + esc(text) + "</div>";
 }
 function statusOf(r) {
   if (!r || r.state === "fail") return { icon: "●", label: "检测失败", color: "#ff9500" };
@@ -214,11 +214,11 @@ function item(name, r) { // ● 名称 解锁 国旗[地区]，下面一行灰�
   const s = statusOf(r);
   const region = r && r.region && (r.state === "ok" || r.state === "full" || r.state === "partial")
     ? " " + flagEmoji(r.region) + " [" + esc(r.region) + "]" : "";
-  return '<div style="margin-bottom:5px"><div style="font-size:15px;line-height:1.55">' +
+  return '<div style="margin-bottom:3px"><div style="font-size:15px;line-height:1.35">' +
     '<span style="color:' + s.color + '">' + s.icon + '</span> <b>' + esc(name) +
     '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' +
     esc(s.label) + region + "</span></div>" +
-    '<div style="color:#8e8e93;font-size:12.5px;line-height:1.45">' +
+    '<div style="color:#8e8e93;font-size:12.5px;line-height:1.3">' +
     esc(noteOf(name, r)) + "</div></div>";
 }
 function render(results) {
@@ -232,16 +232,16 @@ function render(results) {
         regions.indexOf(x.r.region) < 0) regions.push(x.r.region);
   });
 
-  let html = '<div style="font-family:-apple-system;font-size:15px;line-height:1.6;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:15px;line-height:1.4;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：解锁数一行，地区旗帜一行，灰字节点名一行（同纯净度摘要三行）
-  html += '<div style="font-size:23px;font-weight:800;line-height:1.3">解锁 ' + unlocked + "/" + results.length +
+  html += '<div style="font-size:23px;font-weight:800;line-height:1.2">解锁 ' + unlocked + "/" + results.length +
     (partial ? '&nbsp;<span style="color:#0A84FF;font-size:13.5px;font-weight:600">部分可用 ' + partial + "</span>" : "") + "</div>";
   if (regions.length) {
-    html += '<div style="font-weight:600;margin-top:7px">' +
+    html += '<div style="font-weight:600;margin-top:4px">' +
       regions.map((cc) => flagEmoji(cc) + " [" + esc(cc) + "]").join(" · ") + "</div>";
   }
-  html += '<div style="color:#8e8e93;font-size:13px;margin-top:2px">' + esc(nodeName) + "</div>";
+  html += '<div style="color:#8e8e93;font-size:13px;margin-top:1px">' + esc(nodeName) + "</div>";
 
   html += section("流媒体与 AI", results.map((x) => item(x.name, x.r)).join(""));
 
