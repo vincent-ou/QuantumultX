@@ -1,0 +1,16 @@
+# 阿里云盘 — 规则（配合 aliyunpan.js 使用）
+# 首页去广告/去推广 + 解锁本地会员功能（倍速、码率）。原作者 ddgksf2013，首页上方广告规则 fmz200。
+
+^https?:\/\/member\.(aliyundrive|alipan)\.com\/v2\/activity\/sign_in_info url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/api\.(aliyundrive|alipan)\.com\/business\/v1\.1\/users\/me\/vip\/info url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/api\.(aliyundrive|alipan)\.com\/business\/v1\.0\/users\/vip\/info url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/api\.(aliyundrive|alipan)\.com\/business\/v1\.0\/users\/feature\/list url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/api\.(aliyundrive|alipan)\.com\/apps\/v2\/users\/home\/widgets url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/member\.(aliyundrive|alipan)\.com\/v1\/users\/tools url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/member\.(aliyundrive|alipan)\.com\/v1\/users\/me url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/member\.(aliyundrive|alipan)\.com\/v1\/users\/onboard_list url reject
+^https?:\/\/user\.(aliyundrive|alipan)\.com\/v2\/user\/get url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/aliyunpan.js
+^https?:\/\/api\.(aliyundrive|alipan)\.com\/adrive\/v2\/backup\/device url reject
+
+[mitm]
+hostname = api.alipan.com, api.aliyundrive.com, member.alipan.com, member.aliyundrive.com, user.alipan.com, user.aliyundrive.com
