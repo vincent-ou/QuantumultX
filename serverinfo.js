@@ -624,9 +624,9 @@ function renderFactorCards(sources) {
     const title = source.country && source.country.length === 2
       ? source.name + " · " + flag(source.country) + " [" + source.country.toUpperCase() + "]"
       : source.name;
-    return '<div style="margin-bottom:7px">'
-      + '<div style="font-weight:700">' + esc(title) + '</div>'
-      + '<div style="margin-top:1px;line-height:1.4;font-size:12px">' + lines.join("<br/>") + '</div>'
+    return '<div style="margin-bottom:5px">'
+      + '<div style="font-weight:700;line-height:1.35">' + esc(title) + '</div>'
+      + '<div style="line-height:1.35;font-size:12px">' + lines.join("<br/>") + '</div>'
       + "</div>";
   }).join("");
 }
