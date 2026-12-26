@@ -19,7 +19,6 @@
 const nodeName = $environment.params;
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const BACKEND = "https://ipinfo.check.place";
-const DISNEY_AUTH = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84";
 
 /* ---------- 请求 ---------- */
 function req(url, opts) {
