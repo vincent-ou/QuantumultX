@@ -540,19 +540,19 @@ function buildAudit(data, ipqsSkipped) {
 
 /* ---------- 渲染（照搬 MaYIHEI ipquality.js 排版代码，仅去掉媒体段与 Loon 滚动占位） ---------- */
 function section(title, content) {
-  return '<div style="font-size:8px;line-height:8px">&nbsp;</div>'
+  return '<div style="font-size:5px;line-height:5px">&nbsp;</div>'
     + '<div>'
-    + '<div style="color:#0A84FF;font-weight:700;font-size:15px;margin-bottom:9px">▌' + esc(title) + '</div>'
+    + '<div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:5px">▌' + esc(title) + '</div>'
     + content + '</div>';
 }
 function infoLine(label, value) {
-  return '<div style="margin-bottom:8px;line-height:1.4">'
-    + '<span style="color:#8e8e93;font-size:12px">' + esc(label) + '</span>&nbsp;&nbsp;'
+  return '<div style="margin-bottom:4px;line-height:1.35">'
+    + '<span style="color:#8e8e93">' + esc(label) + '</span>&nbsp;&nbsp;'
     + '<span style="font-weight:600">' + esc(value) + '</span>'
     + '</div>';
 }
 function mutedLine(value) {
-  return '<div style="color:#8e8e93;font-size:11px;margin:5px 0;line-height:1.45">' + esc(value) + '</div>';
+  return '<div style="color:#8e8e93;font-size:13px;margin:3px 0;line-height:1.35">' + esc(value) + '</div>';
 }
 function riskColor(sev) {
   if (sev >= 4) return "#8e0000";
@@ -565,12 +565,12 @@ function summaryCard(basic) {
   const nature = [basic.nature,
     basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
     .filter(Boolean).join(" · ");
-  return '<div style="margin-bottom:16px">'
-    + '<div style="font-size:24px;font-weight:800;line-height:1.15;letter-spacing:0.2px">' + esc(basic.ip) + '</div>'
-    + (nature ? '<div style="margin-top:5px;color:#0A84FF;font-size:12px;font-weight:600">' + esc(nature) + '</div>' : "")
-    + (basic.actual ? '<div style="margin-top:7px;font-size:14px;font-weight:600;line-height:1.35">' + esc(basic.actual) + '</div>' : "")
-    + (basic.city ? '<div style="margin-top:2px;color:#8e8e93;font-size:12px;line-height:1.4">' + esc(basic.city) + '</div>' : "")
-    + (asn ? '<div style="margin-top:5px;color:#8e8e93;font-size:11px;line-height:1.35">' + esc(asn) + '</div>' : "")
+  return '<div style="margin-bottom:8px">'
+    + '<div style="font-size:25px;font-weight:800;line-height:1.1;letter-spacing:0.2px">' + esc(basic.ip) + '</div>'
+    + (nature ? '<div style="margin-top:3px;color:#0A84FF;font-weight:600">' + esc(nature) + '</div>' : "")
+    + (basic.actual ? '<div style="margin-top:4px;font-weight:600;line-height:1.35">' + esc(basic.actual) + '</div>' : "")
+    + (basic.city ? '<div style="margin-top:1px;color:#8e8e93;font-size:13px;line-height:1.35">' + esc(basic.city) + '</div>' : "")
+    + (asn ? '<div style="margin-top:2px;color:#8e8e93;font-size:13px;line-height:1.35">' + esc(asn) + '</div>' : "")
     + "</div>";
 }
 function renderBasic(basic) {
@@ -586,9 +586,9 @@ function renderTypeList(rows) {
     const details = [];
     if (row.usage) details.push('<span style="color:#8e8e93">使用</span>&nbsp;' + esc(row.usage));
     if (row.company) details.push('<span style="color:#8e8e93">公司</span>&nbsp;' + esc(row.company));
-    return '<div style="margin-bottom:11px">'
+    return '<div style="margin-bottom:7px">'
       + '<div style="font-weight:700">' + esc(row.name) + '</div>'
-      + '<div style="margin-top:2px;font-size:12px;line-height:1.5">' + details.join("<br/>") + '</div>'
+      + '<div style="margin-top:1px;line-height:1.4">' + details.join("<br/>") + '</div>'
       + "</div>";
   }).join("");
 }
@@ -597,8 +597,8 @@ function renderRiskList(rows) {
   const unavailable = rows.filter((r) => !r.available).map((r) => r.name);
   const body = available.map((row) => {
     const color = riskColor(row.severity);
-    return '<div style="margin-bottom:9px">'
-      + '<span style="color:' + color + ';font-size:11px">●</span>&nbsp;'
+    return '<div style="margin-bottom:5px">'
+      + '<span style="color:' + color + ';font-size:12px">●</span>&nbsp;'
       + '<span style="font-weight:700">' + esc(row.name) + '</span>&nbsp;&nbsp;'
       + '<span style="color:' + color + ';font-weight:600">' +
         esc([row.detail, row.label].filter(Boolean).join(" · ")) + '</span>'
@@ -624,9 +624,9 @@ function renderFactorCards(sources) {
     const title = source.country && source.country.length === 2
       ? source.name + " · " + flag(source.country) + " [" + source.country.toUpperCase() + "]"
       : source.name;
-    return '<div style="margin-bottom:11px">'
+    return '<div style="margin-bottom:7px">'
       + '<div style="font-weight:700">' + esc(title) + '</div>'
-      + '<div style="margin-top:2px;font-size:12px;line-height:1.5">' + lines.join("<br/>") + '</div>'
+      + '<div style="margin-top:1px;line-height:1.4">' + lines.join("<br/>") + '</div>'
       + "</div>";
   }).join("");
 }
@@ -650,8 +650,8 @@ function render(ip, data) {
   const factors = buildFactors(data);
   const audit = buildAudit(data, risks.ipqsSkipped);
   const html = [
-    '<div style="font-family:-apple-system,BlinkMacSystemFont;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:anywhere">',
-    '<div style="color:#8e8e93;font-size:11px;margin-bottom:10px">节点 · ' + esc(nodeName) + '</div>',
+    '<div style="font-family:-apple-system,BlinkMacSystemFont;font-size:15px;line-height:1.35;text-align:left;overflow-wrap:anywhere">',
+    '<div style="color:#8e8e93;font-size:13px;margin-bottom:6px">节点 · ' + esc(nodeName) + '</div>',
     summaryCard(basic),
     section("基础信息", renderBasic(basic)),
     section("IP 类型属性", renderTypeList(types)),
