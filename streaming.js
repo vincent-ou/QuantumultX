@@ -179,11 +179,11 @@ function checkTikTok() {
 }
 /* ---------- 渲染（与节点纯净度详情配套统一：紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:3px">▌' +
+  return '<div style="margin-top:7px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:2px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function para(html) {
-  return '<div style="font-size:13px;line-height:1.45;margin-bottom:2px">' + html + "</div>";
+  return '<div style="font-size:12.5px;line-height:1.4">' + html + "</div>";
 }
 function muted(text) {
   return '<div style="color:#8e8e93;font-size:11px;line-height:1.4;margin-bottom:2px">' + esc(text) + "</div>";
@@ -198,8 +198,8 @@ function statusOf(r) {
 function item(name, r) {
   const s = statusOf(r);
   const region = r && r.region ? " " + flagEmoji(r.region) + " [" + esc(r.region) + "]" : "";
-  return '<span style="color:' + s.color + '">●</span><b>' + esc(name) +
-    '</b> <span style="color:' + s.color + ';font-weight:600">' + esc(s.label) + region + "</span>";
+  return para('<span style="color:' + s.color + '">●</span> <b>' + esc(name) +
+    '</b>&nbsp;&nbsp;<span style="color:' + s.color + ';font-weight:600">' + esc(s.label) + region + "</span>");
 }
 function render(results) {
   const media = results.slice(0, 6), other = results.slice(6);
@@ -212,19 +212,19 @@ function render(results) {
     if (x.r.region && regions.indexOf(x.r.region) < 0) regions.push(x.r.region);
   });
 
-  let html = '<div style="font-family:-apple-system;font-size:13px;line-height:1.45;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:12.5px;line-height:1.4;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：解锁数+徽章一行，解锁地区一行，节点名灰字一行（位置与纯净度详情一致）
   const badges = [partial.length ? "部分可用 " + partial.length : ""].filter(Boolean).join(" · ");
-  html += '<div style="font-size:19px;font-weight:800;line-height:1.2">解锁 ' + unlocked.length + "/" + results.length +
+  html += '<div style="font-size:18px;font-weight:800;line-height:1.2">解锁 ' + unlocked.length + "/" + results.length +
     (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
   const place = regions.length
     ? regions.map((cc) => flagEmoji(cc) + " [" + cc + "]").join(" · ") : "无解锁地区";
   html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
   html += '<div style="color:#8e8e93;font-size:11px">' + esc(nodeName) + "</div>";
 
-  html += section("流媒体", para(media.map((x) => item(x.name, x.r)).join(" · ")));
-  html += section("AI 与社交", para(other.map((x) => item(x.name, x.r)).join(" · ")));
+  html += section("流媒体", media.map((x) => item(x.name, x.r)).join(""));
+  html += section("AI 与社交", other.map((x) => item(x.name, x.r)).join(""));
 
   // 数据状态：一行
   const auditParts = ["检测成功 " + (results.length - failed) + "/" + results.length,
