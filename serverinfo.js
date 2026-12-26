@@ -538,106 +538,128 @@ function buildAudit(data, ipqsSkipped) {
   };
 }
 
-/* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
+/* ---------- 渲染（照搬 MaYIHEI ipquality.js 排版代码，仅去掉媒体段与 Loon 滚动占位） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:14px;margin-bottom:3px">▌' +
-    esc(title) + "</div>" + content + "</div>";
+  return '<div style="font-size:8px;line-height:8px">&nbsp;</div>'
+    + '<div>'
+    + '<div style="color:#0A84FF;font-weight:700;font-size:15px;margin-bottom:9px">▌' + esc(title) + '</div>'
+    + content + '</div>';
 }
-function para(html) {
-  return '<div style="font-size:12.5px;line-height:1.5">' + html + "</div>";
+function infoLine(label, value) {
+  return '<div style="margin-bottom:8px;line-height:1.4">'
+    + '<span style="color:#8e8e93;font-size:12px">' + esc(label) + '</span>&nbsp;&nbsp;'
+    + '<span style="font-weight:600">' + esc(value) + '</span>'
+    + '</div>';
 }
-function row(label, value) { // 原版排版：标签灰字、值黑字，一项一行
-  return para('<span style="color:#8e8e93">' + esc(label) + "</span>&nbsp;&nbsp;" + value);
-}
-function muted(text) {
-  return '<div style="color:#8e8e93;font-size:11.5px;line-height:1.5;margin-bottom:2px">' + esc(text) + "</div>";
+function mutedLine(value) {
+  return '<div style="color:#8e8e93;font-size:11px;margin:5px 0;line-height:1.45">' + esc(value) + '</div>';
 }
 function riskColor(sev) {
-  return sev >= 4 ? "#8e0000" : sev >= 3 ? "#ff3b30" : sev >= 2 ? "#ff9500" : "#00a67d";
+  if (sev >= 4) return "#8e0000";
+  if (sev >= 3) return "#ff3b30";
+  if (sev >= 2) return "#ff9500";
+  return "#00a67d";
 }
-const SHORT_NAME = { "IP2Location": "IP2L", "Scamalytics": "Scama", "AbuseIPDB": "Abuse",
-                     "IPPure（补充）": "IPPure", "IPPure（分流出口）": "IPPure分流" };
-function shortName(n) { return SHORT_NAME[n] || n; }
+function summaryCard(basic) {
+  const asn = [basic.asn, basic.org].filter(Boolean).join(" · ");
+  const nature = [basic.nature,
+    basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
+    .filter(Boolean).join(" · ");
+  return '<div style="margin-bottom:16px">'
+    + '<div style="font-size:24px;font-weight:800;line-height:1.15;letter-spacing:0.2px">' + esc(basic.ip) + '</div>'
+    + (nature ? '<div style="margin-top:5px;color:#0A84FF;font-size:12px;font-weight:600">' + esc(nature) + '</div>' : "")
+    + (basic.actual ? '<div style="margin-top:7px;font-size:14px;font-weight:600;line-height:1.35">' + esc(basic.actual) + '</div>' : "")
+    + (basic.city ? '<div style="margin-top:2px;color:#8e8e93;font-size:12px;line-height:1.4">' + esc(basic.city) + '</div>' : "")
+    + (asn ? '<div style="margin-top:5px;color:#8e8e93;font-size:11px;line-height:1.35">' + esc(asn) + '</div>' : "")
+    + "</div>";
+}
+function renderBasic(basic) {
+  const rows = [
+    ["来源", basic.source], ["网段", basic.route], ["时区", basic.tz],
+    ["注册地", basic.registered], ["坐标", basic.coords]
+  ].filter((r) => r[1]);
+  return rows.length ? rows.map((r) => infoLine(r[0], r[1])).join("") : mutedLine("无可验证的基础信息");
+}
+function renderTypeList(rows) {
+  if (!rows.length) return mutedLine("本次没有可验证的网络类型");
+  return rows.map((row) => {
+    const details = [];
+    if (row.usage) details.push('<span style="color:#8e8e93">使用</span>&nbsp;' + esc(row.usage));
+    if (row.company) details.push('<span style="color:#8e8e93">公司</span>&nbsp;' + esc(row.company));
+    return '<div style="margin-bottom:11px">'
+      + '<div style="font-weight:700">' + esc(row.name) + '</div>'
+      + '<div style="margin-top:2px;font-size:12px;line-height:1.5">' + details.join("<br/>") + '</div>'
+      + "</div>";
+  }).join("");
+}
+function renderRiskList(rows) {
+  const available = rows.filter((r) => r.available);
+  const unavailable = rows.filter((r) => !r.available).map((r) => r.name);
+  const body = available.map((row) => {
+    const color = riskColor(row.severity);
+    return '<div style="margin-bottom:9px">'
+      + '<span style="color:' + color + ';font-size:11px">●</span>&nbsp;'
+      + '<span style="font-weight:700">' + esc(row.name) + '</span>&nbsp;&nbsp;'
+      + '<span style="color:' + color + ';font-weight:600">' +
+        esc([row.detail, row.label].filter(Boolean).join(" · ")) + '</span>'
+      + "</div>";
+  }).join("");
+  const missing = unavailable.length ? mutedLine("本次未返回：" + unavailable.join("、")) : "";
+  return (body || mutedLine("本次没有可验证的风险评分")) + missing;
+}
+function renderFactorCards(sources) {
+  if (!sources.length) return mutedLine("本次没有可验证的风险标记");
+  const ORDER = ["IP2Location", "ipregistry", "IPinfo", "ip-api", "ipapi", "IPQS", "Scamalytics", "ipdata", "DB-IP"];
+  const sorted = sources.slice().sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+  return sorted.map((source) => {
+    const hit = [], clear = [];
+    Object.keys(source.checks).forEach((key) => {
+      const v = boolOrNull(source.checks[key]);
+      if (v === true) hit.push(key);
+      if (v === false) clear.push(key);
+    });
+    const lines = [];
+    if (hit.length) lines.push('<span style="color:#ff453a;font-weight:600">命中 ' + esc(hit.join("、")) + "</span>");
+    if (clear.length) lines.push('<span style="color:#30d158">未命中 ' + esc(clear.join("、")) + "</span>");
+    const title = source.country && source.country.length === 2
+      ? source.name + " · " + flag(source.country) + " [" + source.country.toUpperCase() + "]"
+      : source.name;
+    return '<div style="margin-bottom:11px">'
+      + '<div style="font-weight:700">' + esc(title) + '</div>'
+      + '<div style="margin-top:2px;font-size:12px;line-height:1.5">' + lines.join("<br/>") + '</div>'
+      + "</div>";
+  }).join("");
+}
+function renderAudit(audit, probe) {
+  const sourceStatus = "来源 " + audit.success.length + "/" + audit.total;
+  const probeStatus = probe && probe.total
+    ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " · 存在分流差异" : " · 一致") : "";
+  const summary = [sourceStatus, probeStatus].filter(Boolean).join("　");
+  const missing = audit.failed.length
+    ? mutedLine("未返回 · " + audit.failed.join("、")) : mutedLine("全部数据来源已返回");
+  const skipped = audit.skipped && audit.skipped.length
+    ? mutedLine("已跳过 · " + audit.skipped.join("、")) : "";
+  const supplemental = audit.supplemental && audit.supplemental.length
+    ? mutedLine("补充来源 · " + audit.supplemental.join("、")) : "";
+  return infoLine("状态", summary) + missing + skipped + supplemental;
+}
 function render(ip, data) {
   const basic = buildBasic(ip, data);
   const types = buildTypes(data);
   const risks = buildRisks(data);
   const factors = buildFactors(data);
   const audit = buildAudit(data, risks.ipqsSkipped);
-  const probe = data.probe || { matched: 0, total: 0, unique: 0 };
-
-  let html = '<div style="font-family:-apple-system;font-size:12.5px;line-height:1.5;text-align:left;overflow-wrap:anywhere">';
-
-  // 摘要：IP+徽章一行，地区+城市一行，ASN 一行
-  const badges = [basic.nature, basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
-    .filter(Boolean).join(" · ");
-  html += '<div style="font-size:19px;font-weight:800;line-height:1.25">' + esc(basic.ip) +
-    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
-  const place = [basic.actual, basic.city].filter(Boolean).join(" · ");
-  if (place) html += '<div style="font-weight:600;margin-top:4px">' + esc(place) + "</div>";
-  const asnLine = [basic.asn, basic.org, nodeName].filter(Boolean).join(" · ");
-  if (asnLine) html += '<div style="color:#8e8e93;font-size:11.5px">' + esc(asnLine) + "</div>";
-
-  // 基础信息：一项一行（原版顺序）
-  const basicRows = [
-    ["来源", basic.source], ["网段", basic.route], ["时区", basic.tz],
-    ["注册地", basic.registered], ["坐标", basic.coords]
-  ].filter((r) => r[1]);
-  html += section("基础信息", basicRows.length
-    ? basicRows.map((r) => row(r[0], esc(r[1]))).join("") : muted("无可验证的基础信息"));
-
-  // IP 类型属性：一源一组（原版排版），源名加粗、使用/公司各一行
-  html += section("IP 类型属性", types.length ? types.map((t) => {
-    let g = para("<b>" + esc(t.name) + "</b>");
-    if (t.usage) g += row("使用", esc(t.usage));
-    if (t.company) g += row("公司", esc(t.company));
-    return g;
-  }).join("") : muted("无可验证的网络类型"));
-
-  // 风险评分：一源一行，● 名称 分数·等级
-  const avail = risks.rows.filter((r) => r.available);
-  const unavail = risks.rows.filter((r) => !r.available).map((r) => shortName(r.name));
-  let riskHtml = avail.length ? avail.map((r) => {
-    const color = riskColor(r.severity);
-    return para('<span style="color:' + color + '">●</span> <b>' + esc(r.name) +
-      '</b>&nbsp;&nbsp;<span style="color:' + color + ';font-weight:600">' +
-      esc([r.detail, r.label].filter(Boolean).join(" · ")) + "</span>");
-  }).join("") : muted("无可验证的风险评分");
-  if (unavail.length) riskHtml += muted("本次未返回：" + unavail.join("、"));
-  html += section("风险评分", riskHtml);
-
-  // 风险因素：一源一组（原版排版），源名+旗帜、命中红/未命中绿各一行
-  let factorHtml;
-  if (factors.length) {
-    const ORDER = ["IP2Location", "ipregistry", "IPinfo", "ip-api", "ipapi", "IPQS", "Scamalytics", "ipdata", "DB-IP"];
-    const sorted = factors.slice().sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
-    factorHtml = sorted.map((f) => {
-      const hit = [], clear = [];
-      Object.keys(f.checks).forEach((k) => {
-        const v = boolOrNull(f.checks[k]);
-        if (v === true) hit.push(k);
-        if (v === false) clear.push(k);
-      });
-      let g = para("<b>" + esc(f.name) + "</b>" +
-        (f.country ? " · " + flag(f.country) + " [" + esc(f.country) + "]" : ""));
-      if (hit.length) g += para('<span style="color:#ff453a;font-weight:600">命中 ' + esc(hit.join("、")) + "</span>");
-      if (clear.length) g += para('<span style="color:#30d158">未命中 ' + esc(clear.join("、")) + "</span>");
-      return g;
-    }).join("");
-  } else {
-    factorHtml = muted("无可验证的风险标记");
-  }
-  html += section("风险因素", factorHtml);
-
-  // 数据状态：一行
-  const probeText = probe.total
-    ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " 分流差异" : " 一致") : "";
-  const auditParts = ["来源 " + audit.success.length + "/" + audit.total, probeText,
-    audit.failed.length ? "未返回 " + audit.failed.map(shortName).join("、") : "全部返回",
-    audit.skipped.length ? "跳过 " + audit.skipped.join("、") : ""].filter(Boolean);
-  html += section("数据状态", muted(auditParts.join(" · ")));
-
-  html += "</div>";
+  const html = [
+    '<div style="font-family:-apple-system,BlinkMacSystemFont;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:anywhere">',
+    '<div style="color:#8e8e93;font-size:11px;margin-bottom:10px">节点 · ' + esc(nodeName) + '</div>',
+    summaryCard(basic),
+    section("基础信息", renderBasic(basic)),
+    section("IP 类型属性", renderTypeList(types)),
+    section("风险评分", renderRiskList(risks.rows)),
+    section("风险因素", renderFactorCards(factors)),
+    section("数据状态", renderAudit(audit, data.probe)),
+    "</div>"
+  ].join("");
   $done({ title: "🔎 节点纯净度详情", htmlMessage: html });
 }
 
