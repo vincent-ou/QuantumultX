@@ -125,7 +125,7 @@ function typeText(t) {
   if (!t) return "";
   const parts = t.split("/").map((p) => TYPE_CN[p.trim().toLowerCase()] || "").filter(Boolean);
   const cn = parts.length ? parts.join("/") : (TYPE_CN[t.toLowerCase()] || "");
-  return cn && cn !== t ? cn + " (" + t + ")" : t;
+  return cn || t;
 }
 
 /* ---------- 出口 IP 多探针 ---------- */
@@ -377,7 +377,7 @@ function buildBasic(ip, data) {
     actual: cc ? (flag(cc) + " [" + cc + "] " + clean(profile.country)).trim() : clean(profile.country),
     registered: regCode ? ("[" + regCode + "] " + (clean(profile.regName) || (regCode === cc ? clean(profile.country) : ""))).trim() : "",
     city: profile.city.slice(0, 2).join(" · "),
-    coords: hasCoord ? dms(profile.lat, "N", "S") + ", " + dms(profile.lon, "E", "W") : "",
+    coords: hasCoord ? profile.lat.toFixed(3) + ", " + profile.lon.toFixed(3) : "",
     nature: nature,
     residential: data.ippure && !data.ippureMismatch ? boolOrNull(data.ippure.isResidential) : null
   };
@@ -656,21 +656,23 @@ function collectMedia() {
   return Promise.all(tests.map((t, i) => t.then((v) => v, () => media(names[i], "unknown", "", "请求失败"))));
 }
 
-/* ---------- 渲染（单列排版） ---------- */
+/* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:14px"><div style="color:#0A84FF;font-weight:700;font-size:15px;margin-bottom:8px">▌' +
+  return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:3px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
-function infoLine(label, value) {
-  return '<div style="margin-bottom:7px;line-height:1.4"><span style="color:#8e8e93;font-size:12px">' +
-    esc(label) + '</span>&nbsp;&nbsp;<span style="font-weight:600">' + esc(value) + "</span></div>";
+function para(html) {
+  return '<div style="font-size:13px;line-height:1.45;margin-bottom:2px">' + html + "</div>";
 }
 function muted(text) {
-  return '<div style="color:#8e8e93;font-size:12px;line-height:1.5;margin-bottom:7px">' + esc(text) + "</div>";
+  return '<div style="color:#8e8e93;font-size:11px;line-height:1.4;margin-bottom:2px">' + esc(text) + "</div>";
 }
 function riskColor(sev) {
   return sev >= 4 ? "#8e0000" : sev >= 3 ? "#ff3b30" : sev >= 2 ? "#ff9500" : "#00a67d";
 }
+const SHORT_NAME = { "IP2Location": "IP2L", "Scamalytics": "Scama", "AbuseIPDB": "Abuse",
+                     "IPPure（补充）": "IPPure", "IPPure（分流出口）": "IPPure分流" };
+function shortName(n) { return SHORT_NAME[n] || n; }
 function render(ip, data, mediaRows) {
   const basic = buildBasic(ip, data);
   const types = buildTypes(data);
@@ -679,92 +681,94 @@ function render(ip, data, mediaRows) {
   const audit = buildAudit(data, risks.ipqsSkipped);
   const probe = data.probe || { matched: 0, total: 0, unique: 0 };
 
-  let html = '<div style="font-family:-apple-system;font-size:14px;line-height:1.5;text-align:left;overflow-wrap:anywhere">';
-  html += '<div style="font-size:20px;font-weight:700;line-height:1.25;margin-bottom:4px">节点 IP 质量检测</div>';
-  html += '<div style="color:#8e8e93;font-size:11px;margin-bottom:12px">节点 · ' + esc(nodeName) + "</div>";
+  let html = '<div style="font-family:-apple-system;font-size:13px;line-height:1.45;text-align:left;overflow-wrap:anywhere">';
 
-  // 摘要卡
-  html += '<div style="margin-bottom:6px"><div style="font-size:24px;font-weight:800;line-height:1.15">' + esc(basic.ip) + "</div>";
-  const badges = [basic.nature, basic.residential === true ? "住宅 IP 🏠" : basic.residential === false ? "非住宅 🏢" : ""]
+  // 摘要：IP+徽章一行，地区+城市一行，ASN 一行
+  const badges = [basic.nature, basic.residential === true ? "住宅🏠" : basic.residential === false ? "非住宅🏢" : ""]
     .filter(Boolean).join(" · ");
-  if (badges) html += '<div style="margin-top:5px;color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</div>";
-  if (basic.actual) html += '<div style="margin-top:7px;font-size:14px;font-weight:600">' + esc(basic.actual) + "</div>";
-  if (basic.city) html += '<div style="margin-top:2px;color:#8e8e93;font-size:12px">' + esc(basic.city) + "</div>";
-  const asnLine = [basic.asn, basic.org].filter(Boolean).join(" · ");
-  if (asnLine) html += '<div style="margin-top:5px;color:#8e8e93;font-size:11px">' + esc(asnLine) + "</div>";
-  html += "</div>";
+  html += '<div style="font-size:19px;font-weight:800;line-height:1.2">' + esc(basic.ip) +
+    (badges ? '&nbsp;<span style="color:#0A84FF;font-size:12px;font-weight:600">' + esc(badges) + "</span>" : "") + "</div>";
+  const place = [basic.actual, basic.city].filter(Boolean).join(" · ");
+  if (place) html += '<div style="font-weight:600;margin-top:2px">' + esc(place) + "</div>";
+  const asnLine = [basic.asn, basic.org, nodeName].filter(Boolean).join(" · ");
+  if (asnLine) html += '<div style="color:#8e8e93;font-size:11px">' + esc(asnLine) + "</div>";
 
-  // 基础信息
-  const basicRows = [["来源", basic.source], ["网段", basic.route], ["时区", basic.tz],
-                     ["注册地", basic.registered], ["坐标", basic.coords]].filter((r) => r[1]);
-  html += section("基础信息", basicRows.length
-    ? basicRows.map((r) => infoLine(r[0], r[1])).join("") : muted("本次没有可验证的基础信息"));
+  // 基础信息：合并成两行
+  const basicParts = [];
+  if (basic.route) basicParts.push("网段 " + basic.route);
+  if (basic.tz) basicParts.push("时区 " + basic.tz);
+  if (basic.registered) basicParts.push("注册 " + basic.registered);
+  if (basic.coords) basicParts.push(basic.coords);
+  if (basic.source) basicParts.push("来源 " + basic.source);
+  html += section("基础信息", basicParts.length
+    ? para(esc(basicParts.join(" · "))) : muted("无可验证的基础信息"));
 
-  // 类型
-  html += section("IP 类型属性", types.length ? types.map((t) => {
-    const details = [];
-    if (t.usage) details.push('<span style="color:#8e8e93">使用</span>&nbsp;' + esc(t.usage));
-    if (t.company) details.push('<span style="color:#8e8e93">公司</span>&nbsp;' + esc(t.company));
-    return '<div style="margin-bottom:10px"><div style="font-weight:700">' + esc(t.name) +
-      '</div><div style="margin-top:2px;font-size:12px;line-height:1.5">' + details.join("<br/>") + "</div></div>";
-  }).join("") : muted("本次没有可验证的网络类型"));
+  // 类型：同类合并，一段排完（使用/公司相同只写一次）
+  html += section("IP 类型", types.length ? para(types.map((t) => {
+    const v = t.usage && t.company && t.usage !== t.company ? t.usage + "/" + t.company : (t.usage || t.company);
+    return "<b>" + esc(shortName(t.name)) + "</b> " + esc(v);
+  }).join(" · ")) : muted("无可验证的网络类型"));
 
-  // 风险评分
+  // 风险评分：一段排完，短名+分数+短标签
   const avail = risks.rows.filter((r) => r.available);
-  const unavail = risks.rows.filter((r) => !r.available).map((r) => r.name);
-  let riskHtml = avail.map((r) => {
+  const unavail = risks.rows.filter((r) => !r.available).map((r) => shortName(r.name));
+  let riskHtml = avail.length ? para(avail.map((r) => {
     const color = riskColor(r.severity);
-    return '<div style="margin-bottom:8px"><span style="color:' + color + ';font-size:11px">●</span>&nbsp;' +
-      '<span style="font-weight:700">' + esc(r.name) + '</span>&nbsp;&nbsp;<span style="color:' + color +
-      ';font-weight:600">' + esc([r.detail, r.label].filter(Boolean).join(" · ")) + "</span></div>";
-  }).join("");
-  if (!avail.length) riskHtml += muted("本次没有可验证的风险评分");
-  if (unavail.length) riskHtml += muted("本次未返回：" + unavail.join("、"));
+    const label = r.label.replace("风险", "");
+    return '<span style="color:' + color + '">●</span><b>' + esc(shortName(r.name)) +
+      '</b> <span style="color:' + color + ';font-weight:600">' +
+      esc([r.detail, label].filter(Boolean).join(" ")) + "</span>";
+  }).join(" · ")) : muted("无可验证的风险评分");
+  if (unavail.length) riskHtml += muted("未返回：" + unavail.join("、"));
   html += section("风险评分", riskHtml);
 
-  // 风险因素（只展示已返回的布尔项）
-  html += section("风险因素", factors.length ? factors.map((f) => {
-    const hit = [], clear = [];
-    Object.keys(f.checks).forEach((k) => {
-      const v = boolOrNull(f.checks[k]);
-      if (v === true) hit.push(k);
-      if (v === false) clear.push(k);
+  // 风险因素：跨源合并，命中带来源，未命中只列项
+  let factorHtml;
+  if (factors.length) {
+    const hitMap = {}, clearSet = {};
+    factors.forEach((f) => {
+      Object.keys(f.checks).forEach((k) => {
+        const v = boolOrNull(f.checks[k]);
+        if (v === true) (hitMap[k] = hitMap[k] || []).push(shortName(f.name));
+        if (v === false) clearSet[k] = true;
+      });
     });
-    const title = /^[A-Z]{2}$/.test(f.country) ? f.name + " · " + flag(f.country) + " [" + f.country + "]" : f.name;
+    const hitKeys = Object.keys(hitMap);
+    const clearKeys = Object.keys(clearSet).filter((k) => !hitMap[k]);
     const lines = [];
-    if (hit.length) lines.push('<span style="color:#ff453a;font-weight:600">命中 ' + esc(hit.join("、")) + "</span>");
-    if (clear.length) lines.push('<span style="color:#30d158">未命中 ' + esc(clear.join("、")) + "</span>");
-    return '<div style="margin-bottom:10px"><div style="font-weight:700">' + esc(title) +
-      '</div><div style="margin-top:2px;font-size:12px;line-height:1.5">' + lines.join("<br/>") + "</div></div>";
-  }).join("") : muted("本次没有可验证的风险标记"));
+    if (hitKeys.length) {
+      lines.push('<span style="color:#ff453a;font-weight:600">命中 ' +
+        esc(hitKeys.map((k) => k + "(" + hitMap[k].join("/") + ")").join("、")) + "</span>");
+    }
+    if (clearKeys.length) {
+      lines.push('<span style="color:#30d158">未命中 ' + esc(clearKeys.join("、")) + "</span>");
+    }
+    factorHtml = para(lines.join("<br/>"));
+  } else {
+    factorHtml = muted("无可验证的风险标记");
+  }
+  html += section("风险因素", factorHtml);
 
-  // 流媒体与 AI
-  const confirmed = mediaRows.filter((r) => r.status !== "unknown");
-  const unknown = mediaRows.filter((r) => r.status === "unknown");
-  const statusMap = { yes: ["解锁", "#00a67d", "✅"], partial: ["部分可用", "#ff9500", "🟠"], no: ["不可用", "#ff3b30", "❌"] };
-  let mediaHtml = confirmed.map((r) => {
-    const s = statusMap[r.status];
-    return '<div style="margin-bottom:9px"><span>' + s[2] + '</span>&nbsp;<span style="font-weight:700">' +
-      esc(r.name) + '</span>&nbsp;&nbsp;<span style="color:' + s[1] + ';font-weight:600">' +
-      esc(s[0] + (r.region ? " · [" + r.region + "]" : "")) + "</span>" +
-      (r.detail ? '<div style="font-size:11px;color:#8e8e93;margin-top:1px">' + esc(r.detail) + "</div>" : "") + "</div>";
-  }).join("");
-  if (!confirmed.length) mediaHtml += muted("本次没有确认任何服务状态");
-  if (unknown.length) mediaHtml += muted("⚪ 未确认：" + unknown.map((r) => r.name).join("、"));
-  html += section("流媒体与 AI", mediaHtml);
+  // 流媒体与 AI：一行一项，无详情子行
+  const statusMap = { yes: ["解锁", "#00a67d", "✅"], partial: ["部分可用", "#ff9500", "🟠"],
+                      no: ["不可用", "#ff3b30", "❌"], unknown: ["未确认", "#8e8e93", "⚪"] };
+  html += section("流媒体与 AI", mediaRows.map((r) => {
+    const s = statusMap[r.status] || statusMap.unknown;
+    return '<div style="line-height:1.5">' + s[2] + " <b>" + esc(r.name) +
+      '</b> <span style="color:' + s[1] + ';font-weight:600">' +
+      esc(s[0] + (r.region ? " [" + r.region + "]" : "")) + "</span></div>";
+  }).join(""));
 
-  // 数据状态
+  // 数据状态：一行
   const probeText = probe.total
-    ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " · 存在分流差异" : " · 一致") : "";
-  let auditHtml = infoLine("状态", ["来源 " + audit.success.length + "/" + audit.total, probeText].filter(Boolean).join("　"));
-  auditHtml += audit.failed.length ? muted("未返回 · " + audit.failed.join("、")) : muted("全部数据来源已返回");
-  if (audit.skipped.length) auditHtml += muted("已跳过 · " + audit.skipped.join("、"));
-  if (audit.supplemental.length) auditHtml += muted("补充来源 · " + audit.supplemental.join("、"));
-  html += section("数据状态", auditHtml);
+    ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " 分流差异" : " 一致") : "";
+  const auditParts = ["来源 " + audit.success.length + "/" + audit.total, probeText,
+    audit.failed.length ? "未返回 " + audit.failed.map(shortName).join("、") : "全部返回",
+    audit.skipped.length ? "跳过 " + audit.skipped.join("、") : "",
+    audit.supplemental.length ? "补充 " + audit.supplemental.join("、") : ""].filter(Boolean);
+  html += section("数据状态", muted(auditParts.join(" · ")));
 
-  html += '<div style="color:#8e8e93;font-size:10px;line-height:1.45;margin-top:12px">' +
-    "类型名称、评分分档与风险字段遵循 xykt/IPQuality 的展示口径；各库结果独立展示，不生成综合结论。" +
-    "没有返回不等于低风险、家宽或已解锁。地理位置为数据库估算，不是设备 GPS。</div></div>";
+  html += "</div>";
   $done({ title: "🔎 节点纯净度详情", htmlMessage: html });
 }
 
