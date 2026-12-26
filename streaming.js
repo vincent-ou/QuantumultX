@@ -181,14 +181,14 @@ function checkTikTok() {
 /* ---------- 渲染（与节点纯净度详情配套：摘要解锁 X/8、地区旗帜行、灰字节点名，
    ▌流媒体 / ▌AI 与社交 / ▌数据状态，一项一行圆点+名称+状态+地区） ---------- */
 function section(title, content) {
-  return '<div style="margin-top:10px"><div style="color:#0A84FF;font-weight:700;font-size:14.5px;margin-bottom:4px">▌' +
+  return '<div style="margin-top:14px"><div style="color:#0A84FF;font-weight:700;font-size:16px;margin-bottom:6px">▌' +
     esc(title) + "</div>" + content + "</div>";
 }
 function para(html) {
-  return '<div style="font-size:13.5px;line-height:1.65">' + html + "</div>";
+  return '<div style="font-size:15px;line-height:1.85">' + html + "</div>";
 }
 function muted(text) {
-  return '<div style="color:#8e8e93;font-size:12px;line-height:1.6;margin-bottom:2px">' + esc(text) + "</div>";
+  return '<div style="color:#8e8e93;font-size:13px;line-height:1.7;margin-bottom:2px">' + esc(text) + "</div>";
 }
 function statusOf(r) {
   if (!r || r.state === "fail") return { label: "检测失败", color: "#8e8e93" };
@@ -217,16 +217,16 @@ function render(results) {
         regions.indexOf(x.r.region) < 0) regions.push(x.r.region);
   });
 
-  let html = '<div style="font-family:-apple-system;font-size:13.5px;line-height:1.65;text-align:left;overflow-wrap:anywhere">';
+  let html = '<div style="font-family:-apple-system;font-size:15px;line-height:1.85;text-align:left;overflow-wrap:anywhere">';
 
   // 摘要：解锁数一行，地区旗帜一行，灰字节点名一行（同纯净度摘要三行）
-  html += '<div style="font-size:20px;font-weight:800;line-height:1.25">解锁 ' + unlocked + "/" + results.length +
-    (partial ? '&nbsp;<span style="color:#0A84FF;font-size:12.5px;font-weight:600">部分可用 ' + partial + "</span>" : "") + "</div>";
+  html += '<div style="font-size:23px;font-weight:800;line-height:1.3">解锁 ' + unlocked + "/" + results.length +
+    (partial ? '&nbsp;<span style="color:#0A84FF;font-size:13.5px;font-weight:600">部分可用 ' + partial + "</span>" : "") + "</div>";
   if (regions.length) {
-    html += '<div style="font-weight:600;margin-top:5px">' +
+    html += '<div style="font-weight:600;margin-top:7px">' +
       regions.map((cc) => flagEmoji(cc) + " [" + esc(cc) + "]").join(" · ") + "</div>";
   }
-  html += '<div style="color:#8e8e93;font-size:12px">' + esc(nodeName) + "</div>";
+  html += '<div style="color:#8e8e93;font-size:13px;margin-top:2px">' + esc(nodeName) + "</div>";
 
   const media = results.filter((x) => x.group === "media");
   const ai = results.filter((x) => x.group === "ai");
