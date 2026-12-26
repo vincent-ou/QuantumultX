@@ -12,7 +12,6 @@
      缺失字段不参与判断（未返回 ≠ 未命中/低风险），未返回来源在「数据状态」列明
    - 聚合后端 ipinfo.check.place（MaxMind/AbuseIPDB/IP2Location 全量/ipdata/IPQS/Scamalytics）
      不可用时自动保留直连结果（IPinfo widget/ipregistry tryout/IP2Location 免费版/Scamalytics 官网/DB-IP）
-   - 流媒体与 AI：TikTok/Disney+/Netflix/YouTube/Prime Video/Reddit/ChatGPT
 
    任务行（手动添加到 task_local，远程 snippet 里的 task 不生效）：
    event-interaction https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/serverinfo.js, tag=节点纯净度详情, img-url=checkmark.shield.fill.system, enabled=true
@@ -540,122 +539,6 @@ function buildAudit(data, ipqsSkipped) {
   };
 }
 
-/* ---------- 流媒体与 AI ---------- */
-function media(name, status, region, detail) {
-  return { name: name, status: status, region: region || "", detail: detail || "" };
-}
-async function testTikTok() {
-  const r = await req("https://www.tiktok.com/", { timeout: 8000 });
-  if (!r) return media("TikTok", "unknown", "", "请求失败");
-  const region = firstMatch(r.body, [/"vregion"\s*:\s*"([A-Za-z]{2})/, /"region"\s*:\s*"([A-Z]{2})"/i,
-                                     /"storeCountry"\s*:\s*"([A-Z]{2})"/i]);
-  if (region) return media("TikTok", ["HK", "CN", "IN"].indexOf(region) >= 0 ? "no" : "yes", region, "页面地区字段");
-  if (r.status === 403 || /not available|access denied/i.test(r.body)) return media("TikTok", "no", "", "HTTP " + r.status);
-  return media("TikTok", "unknown", "", /Please wait/i.test(r.body) ? "人机验证页" : "地区未识别");
-}
-async function testDisney() {
-  const H = { "Authorization": DISNEY_AUTH, "Content-Type": "application/json" };
-  const device = await reqJSON("https://disney.api.edge.bamgrid.com/devices", {
-    method: "POST", headers: H,
-    body: JSON.stringify({ deviceFamily: "browser", applicationRuntime: "chrome", deviceProfile: "windows", attributes: {} })
-  });
-  if (!device || !device.assertion) return media("Disney+", "unknown", "", "设备注册失败");
-  const form = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&latitude=0&longitude=0&platform=browser&subject_token=" +
-    encodeURIComponent(device.assertion) + "&subject_token_type=urn%3Abamtech%3Aparams%3Aoauth%3Atoken-type%3Adevice";
-  const token = await reqJSON("https://disney.api.edge.bamgrid.com/token", {
-    method: "POST", headers: { "Authorization": DISNEY_AUTH, "Content-Type": "application/x-www-form-urlencoded" }, body: form
-  });
-  if (token && token.error_description === "forbidden-location") return media("Disney+", "no", "", "地区受限");
-  if (!token || !token.refresh_token) return media("Disney+", "unknown", "", "令牌获取失败");
-  const graph = await reqJSON("https://disney.api.edge.bamgrid.com/graph/v1/device/graphql", {
-    method: "POST", headers: H,
-    body: JSON.stringify({
-      query: "mutation refreshToken($input: RefreshTokenInput!) { refreshToken(refreshToken: $input) { activeSession { sessionId } } }",
-      variables: { input: { refreshToken: token.refresh_token } }
-    })
-  });
-  const session = at(graph, "extensions.sdk.session") || {};
-  const region = clean(at(session, "location.countryCode")).toUpperCase();
-  if (session.inSupportedLocation === true) return media("Disney+", "yes", region, "inSupportedLocation=true");
-  if (session.inSupportedLocation === false) return media("Disney+", "no", region, "inSupportedLocation=false");
-  return media("Disney+", "unknown", region, "状态未识别");
-}
-async function testNetflix() {
-  const urls = ["https://www.netflix.com/title/81280792", "https://www.netflix.com/title/70143836"];
-  const rs = await Promise.all(urls.map((u) => req(u, { timeout: 8000 })));
-  if (rs.some((r) => r && r.status === 403)) return media("Netflix", "no", "", "HTTP 403");
-  const pages = rs.map((r) => (r && r.body) || "");
-  const region = firstMatch(pages.join("\n"), [/"countryCode"\s*:\s*"([A-Z]{2})"/i,
-                                                /"id"\s*:\s*"([A-Z]{2})"\s*,\s*"countryName"/i]);
-  const unavailable = pages.map((b) => /Oh no!|NSEZ-404/i.test(b));
-  if (unavailable[0] && unavailable[1] && pages[0] && pages[1]) {
-    return media("Netflix", "partial", region, "两部测试片均不可用（仅自制剧）");
-  }
-  if (rs.some((r) => r && r.status >= 200 && r.status < 400)) return media("Netflix", "yes", region, "测试片标题页可访问");
-  return media("Netflix", "unknown", region, "状态未识别");
-}
-async function testYouTube() {
-  const r = await req("https://www.youtube.com/premium", {
-    timeout: 8000, headers: { "Accept-Language": "en-US,en;q=0.9", "Cookie": "PREF=hl=en&gl=US" }
-  });
-  if (!r) return media("YouTube", "unknown", "", "请求失败");
-  if (/www\.google\.cn/i.test(r.body)) return media("YouTube", "no", "CN", "重定向至 google.cn");
-  const region = firstMatch(r.body, [/"contentRegion"\s*:\s*"([A-Z]{2})"/i]);
-  if (/Premium is not available in your country/i.test(r.body)) return media("YouTube", "partial", region, "Premium 不可用");
-  if (region && /YouTube Premium/i.test(r.body)) return media("YouTube", "yes", region, "Premium 页面及地区字段");
-  return media("YouTube", "unknown", region, "状态未识别");
-}
-async function testPrime() {
-  const r = await req("https://www.primevideo.com/", { timeout: 8000 });
-  if (!r) return media("Prime Video", "unknown", "", "请求失败");
-  const region = firstMatch(r.body, [/"currentTerritory"\s*:\s*"([A-Z]{2})"/i,
-                                     /currentTerritory\\?"\s*:\s*\\?"([A-Z]{2})/i]);
-  if (region) return media("Prime Video", "yes", region, "currentTerritory");
-  if (r.status === 403 || /not available in your location/i.test(r.body)) return media("Prime Video", "no", "", "地区受限");
-  return media("Prime Video", "unknown", "", "地区未识别");
-}
-async function testReddit() {
-  const r = await req("https://www.reddit.com/", { timeout: 8000 });
-  if (!r) return media("Reddit", "unknown", "", "请求失败");
-  const region = firstMatch(r.body, [/country\s*=\s*"([A-Z]{2})"/i, /"countryCode"\s*:\s*"([A-Z]{2})"/i]);
-  if (r.status === 200) return media("Reddit", "yes", region, "HTTP 200");
-  if (r.status === 403) return media("Reddit", "no", region, "HTTP 403");
-  return media("Reddit", "unknown", region, "HTTP " + (r.status || "?"));
-}
-async function testChatGPT() {
-  const rs = await Promise.all([
-    req("https://api.openai.com/compliance/cookie_requirements", {
-      headers: { "Accept": "*/*", "Authorization": "Bearer null", "Content-Type": "application/json",
-                 "Origin": "https://platform.openai.com", "Referer": "https://platform.openai.com/" }
-    }),
-    req("https://ios.chat.openai.com/"),
-    req("https://chatgpt.com/cdn-cgi/trace")
-  ]);
-  const region = rs[2] ? firstMatch(rs[2].body, [/^loc=([A-Z]{2})$/im]) : "";
-  const classify = (r, okPattern) => {
-    if (!r) return "unknown";
-    if (/unsupported_country|sorry,?\s*you have been blocked|access denied|cf-error|disallowed isp/i.test(r.body)) return "blocked";
-    if (okPattern && okPattern.test(r.body)) return "available";
-    if (r.status >= 200 && r.status < 400) return "available";
-    return "unknown";
-  };
-  const web = classify(rs[0], /cookie_consent_required/i);
-  const app = classify(rs[1], /request is not allowed/i);
-  if (web === "available" && app === "available") return media("ChatGPT", "yes", region, "Web/App 均通过");
-  if (web === "blocked" && app === "blocked") return media("ChatGPT", "no", region, "Web/App 均受限");
-  if (web === "available" && app === "blocked") return media("ChatGPT", "partial", region, "仅 Web");
-  if (app === "available" && web === "blocked") return media("ChatGPT", "partial", region, "仅 App");
-  if (web === "available") return media("ChatGPT", "partial", region, "Web 通过；App 未确认");
-  if (app === "available") return media("ChatGPT", "partial", region, "App 通过；Web 未确认");
-  return media("ChatGPT", "unknown", region, "响应不足以确认");
-}
-function collectMedia() {
-  const tests = [testTikTok(), testDisney(), testNetflix(), testYouTube(),
-                 testPrime(), testReddit(), testChatGPT()];
-  const names = ["TikTok", "Disney+", "Netflix", "YouTube", "Prime Video", "Reddit", "ChatGPT"];
-  return Promise.all(tests.map((t, i) => t.then((v) => v, () => media(names[i], "unknown", "", "请求失败"))));
-}
-
 /* ---------- 渲染（紧凑单列，QX 弹窗不滚动，一屏显示完） ---------- */
 function section(title, content) {
   return '<div style="margin-top:9px"><div style="color:#0A84FF;font-weight:700;font-size:13px;margin-bottom:3px">▌' +
@@ -673,7 +556,7 @@ function riskColor(sev) {
 const SHORT_NAME = { "IP2Location": "IP2L", "Scamalytics": "Scama", "AbuseIPDB": "Abuse",
                      "IPPure（补充）": "IPPure", "IPPure（分流出口）": "IPPure分流" };
 function shortName(n) { return SHORT_NAME[n] || n; }
-function render(ip, data, mediaRows) {
+function render(ip, data) {
   const basic = buildBasic(ip, data);
   const types = buildTypes(data);
   const risks = buildRisks(data);
@@ -749,16 +632,6 @@ function render(ip, data, mediaRows) {
   }
   html += section("风险因素", factorHtml);
 
-  // 流媒体与 AI：一行一项，无详情子行
-  const statusMap = { yes: ["解锁", "#00a67d", "✅"], partial: ["部分可用", "#ff9500", "🟠"],
-                      no: ["不可用", "#ff3b30", "❌"], unknown: ["未确认", "#8e8e93", "⚪"] };
-  html += section("流媒体与 AI", mediaRows.map((r) => {
-    const s = statusMap[r.status] || statusMap.unknown;
-    return '<div style="line-height:1.5">' + s[2] + " <b>" + esc(r.name) +
-      '</b> <span style="color:' + s[1] + ';font-weight:600">' +
-      esc(s[0] + (r.region ? " [" + r.region + "]" : "")) + "</span></div>";
-  }).join(""));
-
   // 数据状态：一行
   const probeText = probe.total
     ? "出口 " + probe.matched + "/" + probe.total + (probe.unique > 1 ? " 分流差异" : " 一致") : "";
@@ -778,14 +651,13 @@ function render(ip, data, mediaRows) {
     $done({ title: "🔎 节点纯净度", htmlMessage: '<p style="text-align:center;font-family:-apple-system;">🛑 未获取到节点名称，请在节点列表长按节点触发</p>' });
     return;
   }
-  const mediaTask = collectMedia();
   const discovery = await discoverIP();
   if (!discovery.ip) {
     $done({ title: "🔎 节点纯净度", htmlMessage: '<p style="text-align:center;font-family:-apple-system;">🛑 出口 IP 查询失败，节点可能不通</p>' });
     return;
   }
-  const results = await Promise.all([collectDB(discovery.ip, discovery), mediaTask]);
-  render(discovery.ip, results[0], results[1]);
+  const data = await collectDB(discovery.ip, discovery);
+  render(discovery.ip, data);
 })().catch((e) => {
   $done({ title: "🔎 节点纯净度", htmlMessage: '<p style="text-align:center;font-family:-apple-system;">🛑 查询失败：' + esc(e && e.message || e) + "</p>" });
 });
