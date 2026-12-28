@@ -1,11 +1,29 @@
-# Spotify — 规则（配合 SpotifyProto.js、SpotifyJson.js、SpotifyHeader.js 使用）
-# 原作者：app2smile
-# 适配版本：未注明
-# 部分解锁 Premium；音质不能设置为超高；建议登录后再打开脚本，重启 App 等待生效
+# Spotify — 规则（配合 SpotifyProto.js、SpotifyHome.js、SpotifySearch.js、SpotifyLyrics.js、SpotifyHeader.js、SpotifyAds.js 使用；分流见 Spotify.list）
+# 会员配置、首页与播放页去广告，集成歌词补全和双语翻译（歌词开、中文翻译 zh-CN 写死）。启用本版请停用旧 SpotifyLyrics-backup 与 Spotify-backup，避免重复处理同一接口。
+# 原作者：Reukix
+# 适配版本：2026.12.24.1（模块版本，2026-12-24）
+# 清理整理：Muse — 2026-12-29 由 Surge 模块转 QX 原生：Header Rewrite 改脚本删头，Map Local 改 script-echo-response，分流拆 Spotify.list（QUIC 按域名拒绝 QX 分流不支持，靠配置 udp_drop_list 全局屏蔽 QUIC）。
 
-^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/user-customization-service\/v1\/customize$ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyHeader.js
-^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/(bootstrap\/v1\/bootstrap|user-customization-service\/v1\/customize)$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyProto.js
-^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/(artistview\/v1\/artist|album-entity-view\/v2\/album)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyJson.js
+# 删除配置接口 If-None-Match
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/(?:user-customization-service\/v1\/customize|nebula\/v1\/configuration\/attributes|remote-config-resolver\/v3\/configuration)\/?(?:\?[^#]*)?$ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyHeader.js
+# 会员配置 protobuf
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/(?:bootstrap\/v1\/bootstrap|user-customization-service\/v1\/customize|nebula\/v1\/configuration\/attributes|remote-config-resolver\/v3\/configuration)\/?(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyProto.js
+# 首页去广告
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/casita\/v1\/home\/default\/?(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyHome.js
+# 搜索去广告
+^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/browsita\/v.\/browse url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifySearch.js
+# 歌词补全/翻译
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/scrollsita\/v[0-9]+\/scroll\/spotify:[^?#]+(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyLyrics.js
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/color-lyrics\/v2\/track\/[A-Za-z0-9]{22}(?:\/image\/[^/?#]+)?\/?(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyLyrics.js
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/(?:extended-metadata\/v0\/extended-metadata|metadata\/4\/track\/[a-fA-F0-9]{32})(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyLyrics.js
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/connect-state\/v1\/devices\/[^/?#]+\/?(?:\?[^#]*)?$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyLyrics.js
+# 广告接口本地回空（原 Map Local）
+^https:\/\/(.*-spclient\.spotify\.com(:443)?|spclient\.wg\.spotify\.com)\/gabo-receiver-service url script-echo-response https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyAds.js
+^https:\/\/(?:[A-Za-z0-9-]+-)?spclient(?:\.wg)?\.spotify\.com(?::443)?\/ads\/v\d+\/ads\/?(?:\?[^#]*)?$ url script-echo-response https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyAds.js
+# 推广/广告拒绝（原 URL Rewrite）
+^https:\/\/(spclient\.wg|.*-spclient)\.spotify\.com(:443)?\/pendragon url reject
+^https:\/\/.*-spclient\.spotify\.com(:443)?\/pam-view-service\/ url reject
+^https:\/\/.*37i9dQZF1EYkqdzj48dyYq url reject
 
 [mitm]
-hostname = spclient.wg.spotify.com, *spclient.spotify.com
+hostname = spclient.wg.spotify.com, *spclient.spotify.com, *-spclient.wg.spotify.com
