@@ -1,5 +1,5 @@
 /* Spotify 歌词 — 歌词补全与双语翻译，无官方歌词时网易云/LRCLIB 补、翻译走网易云译文或 Google 翻译（配合 Spotify.snippet 使用）
- * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试；alternatives 语言码改 z1（旧版实证，zh 不显示）；回退旧版百度歌词实证结构：只回 bodyBytes、不改 status/headers、alternatives 替换为单个 z1、不动 field8、原语言 z1 直接透传；翻译 Google/MyMemory 并行竞速、硬超时透传原歌词，绝不拖没歌词
+ * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试；alternatives 语言码改 z1（旧版实证，zh 不显示）；回退旧版百度歌词实证结构：只回 bodyBytes、不改 status/headers、alternatives 替换为单个 z1、不动 field8、原语言 z1 直接透传；翻译 Google/MyMemory 并行竞速、硬超时透传原歌词，绝不拖没歌词；2026-12-29 保歌词版：只处理 color-lyrics（scroll/metadata/connect-state 一律透传，snippet 已摘除那三条规则），200 解析失败直接透传不走外部补全，翻译 3 秒硬超时、结果校验不过透传
  * 原作者：Reukix
  * 适配版本：2026.12.24.1（模块版本，2026-12-24）
  * [mitm] hostname = spclient.wg.spotify.com, *spclient.spotify.com, *-spclient.wg.spotify.com
@@ -16,7 +16,7 @@
   const translate = args.Translate !== "false";
   const target = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(args.TargetLanguage || "") ? args.TargetLanguage : "zh-CN";
   const url = String($request.url || "");
-  const deadline = now() + (/\/scrollsita\//.test(url) ? 3500 : /\/color-lyrics\//.test(url) ? 7000 : 9000);
+  const deadline = now() + 4000; // 保歌词：翻译总预算 4 秒，超时透传
 
   function bytes(value) {
     if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -318,11 +318,16 @@
       }));
       return finish(lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words));
     }
+    // 竞速取第一个非空结果：先失败的一方不能把后成功的一方丢掉
+    // （旧写法 Promise.race 两次都拿到先结算的 null，翻译永远不显示）。
     const attempts = [googleAttempt(), mymemoryAttempt()].map(promise => promise.catch(() => null));
-    const first = await Promise.race(attempts);
-    if (first) return first;
-    const second = await Promise.race(attempts);
-    return second || null;
+    return await new Promise(resolve => {
+      let left = attempts.length;
+      for (const attempt of attempts) attempt.then(value => {
+        if (value) resolve(value);
+        else if (--left === 0) resolve(null);
+      });
+    });
   }
   function nativeTrack(track, expectedId) {
     const list = fields(track), gid = one(list, 1)?.payload;
@@ -440,21 +445,32 @@
       try {
         translated = await Promise.race([
           translations(id, native.lines, native.alternatives),
-          new Promise(resolve => setTimeout(() => resolve(null), 5500)),
+          new Promise(resolve => setTimeout(() => resolve(null), 3000)),
         ]);
       } catch (_) { console.log("Spotify lyrics: translation unavailable"); }
-      if (!translated) return {}; // 翻译失败/超时透传原歌词，绝不拖没
-      const extra = { language: altLanguage(), lines: native.lines.map((line, i) => String(translated[i] ?? line.words ?? "")) };
-      if (format === "json") {
-        document.lyrics.alternatives = [extra]; document.lyrics.showTranslation = true;
-        return response(utf8(JSON.stringify(document)), 200, format);
-      }
-      const kept = native.list.filter(f => f.number !== 9);
-      const at = kept.findIndex(f => f.number > 9);
-      const payload = join([...kept.slice(0, at < 0 ? kept.length : at).map(f => f.raw), alternative(extra), ...(at < 0 ? [] : kept.slice(at).map(f => f.raw))]); // 替换 alternatives 并置于 language(10) 前、field8 原样保留（旧版实证字段序）
-      return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
+      // 翻译失败/超时/结果不合规一律透传原歌词，绝不拖没、绝不改坏
+      if (!Array.isArray(translated) || translated.length !== native.lines.length
+        || !translated.some((line, i) => String(line || "").trim() && line !== native.lines[i].words)) return {};
+      try {
+        const extra = { language: altLanguage(), lines: native.lines.map((line, i) => String(translated[i] ?? line.words ?? "")) };
+        if (format === "json") {
+          document.lyrics.alternatives = [extra]; document.lyrics.showTranslation = true;
+          return response(utf8(JSON.stringify(document)), 200, format);
+        }
+        const kept = native.list.filter(f => f.number !== 9);
+        const at = kept.findIndex(f => f.number > 9);
+        const payload = join([...kept.slice(0, at < 0 ? kept.length : at).map(f => f.raw), alternative(extra), ...(at < 0 ? [] : kept.slice(at).map(f => f.raw))]); // 替换 alternatives 并置于 language(10) 前、field8 原样保留（旧版实证字段序）
+        return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
+      } catch (_) { console.log("Spotify lyrics: translation merge skipped"); return {}; }
     }
-    const result = await external(id);
+    if (status === 200) return {}; // 有官方响应但解析不了：透传，绝不拿外部歌词替换/拖超时
+    let result;
+    try {
+      result = await Promise.race([
+        external(id),
+        new Promise(resolve => setTimeout(() => resolve(null), 3500)),
+      ]);
+    } catch (_) { return {}; }
     if (!result) return {};
     // Clone cached data so a request with translation disabled cannot erase it.
     const output = { ...result, alternatives: translate ? [...result.alternatives] : [] };
@@ -476,14 +492,10 @@
       const status = Number($response.status || $response.statusCode);
       const input = $response.bodyBytes !== undefined ? bytes($response.bodyBytes) : ($response.body === undefined ? new Uint8Array() : bytes($response.body));
       const id = /\/color-lyrics\/v2\/track\/([A-Za-z0-9]{22})(?:\/image\/[^/?#]+)?\/?(?:[?#]|$)/.exec(url)?.[1];
+      // 保歌词：只处理 color-lyrics。scroll/metadata/connect-state 一律透传
+      // （旧版实证只挂 color-lyrics；多挂接口改响应曾致歌词整首消失）。
       if (enabled && id && (status === 200 || status === 404) && $request.method === "GET") return $done(await lyrics(input, status, id));
-      if (status !== 200) return $done({});
-      let output;
-      if (/\/scrollsita\//.test(url)) output = await scroll(input);
-      else if (enabled && /\/(?:extended-metadata\/|metadata\/4\/track\/)/.test(url)) output = metadata(input);
-      else if (enabled && /\/connect-state\/v1\/devices\//.test(url)) output = playerState(input);
-      const changed = output && (output.length !== input.length || output.some((b, i) => b !== input[i]));
-      $done(changed ? response(output, 200, "proto") : {});
+      return $done({});
     } catch (_) {
       console.log("Spotify lyrics: response kept after lookup or format error");
       $done({});
