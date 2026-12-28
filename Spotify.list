@@ -1,0 +1,6 @@
+# Spotify — 分流（广告域名拦截，配合 Spotify.snippet 使用，添加为分流资源）
+# 原作者：Reukix
+# 适配版本：2026.12.24.1（模块版本，2026-12-24）
+# 清理整理：Muse — 2026-12-29 由 Surge 模块 [Rule] 转 QX 分流。原模块另有 spotify.com QUIC 拒绝一条，QX 分流不支持按域名拒 QUIC，靠配置 udp_drop_list 全局屏蔽 QUIC。
+
+host, aet.spotify.com, reject
