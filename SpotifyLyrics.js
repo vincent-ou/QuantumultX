@@ -1,5 +1,5 @@
 /* Spotify 歌词 — 歌词补全与双语翻译，无官方歌词时网易云/LRCLIB 补、翻译走网易云译文或 Google 翻译（配合 Spotify.snippet 使用）
- * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试；alternatives 语言码改 z1（旧版实证，zh 不显示）；Google 被 sorry 拦截时依次兜底网易云译文、MyMemory；200 时只回 bodyBytes
+ * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试；alternatives 语言码改 z1（旧版实证，zh 不显示）；网易云译文优先、Google/MyMemory 兜底；响应带修正后的 status/headers（只回 bodyBytes 时原 Content-Encoding/Content-Type 残留会让 App 解析失败、歌词消失）
  * 原作者：Reukix
  * 适配版本：2026.12.24.1（模块版本，2026-12-24）
  * [mitm] hostname = spclient.wg.spotify.com, *spclient.spotify.com, *-spclient.wg.spotify.com
@@ -288,17 +288,7 @@
       storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
       return output;
     };
-    // 1) Google：走代理节点时常被 sorry 页拦截（302），失败走兜底。
-    try {
-      const byWords = new Map();
-      for (const chunk of groups) {
-        const translated = await googleChunk(chunk);
-        chunk.forEach((words, i) => byWords.set(words, translated[i]));
-      }
-      const output = finish(lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words));
-      if (output) return output;
-    } catch (_) { console.log("Spotify lyrics: google translation unavailable, trying fallbacks"); }
-    // 2) 网易云译文：按原文包含关系/时间轴对齐到官方行。
+    // 1) 网易云译文优先：快且有现成译文，按原文包含关系/时间轴对齐到官方行。
     if (languageKey(target) === "zh") {
       try {
         const result = await external(id);
@@ -323,7 +313,18 @@
         }
       } catch (_) { console.log("Spotify lyrics: netease translation unavailable"); }
     }
-    // 3) MyMemory：免 key，单请求限长，分小块逐块翻。
+    // 2) Google：走代理节点时常被 sorry 页拦截（302），失败走兜底。
+    try {
+      const byWords = new Map();
+      for (const chunk of groups) {
+        const translated = await googleChunk(chunk);
+        chunk.forEach((words, i) => byWords.set(words, translated[i]));
+      }
+      const output = finish(lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words));
+      if (output) return output;
+    } catch (_) { console.log("Spotify lyrics: google translation unavailable, trying fallbacks"); }
+    // 3) MyMemory：免 key，单请求限长，分小块逐块翻；耗时长，剩时不足直接放弃保原歌词。
+    if (deadline - now() < 6000) return null;
     try {
       const byWords = new Map();
       let chunk = [], length = 0;
@@ -435,8 +436,8 @@
     headers["Content-Type"] = format === "json" ? "application/json; charset=utf-8" : "application/x-protobuf";
     headers["Cache-Control"] = "private, no-store";
     const bodyBytes = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
-    // QX script-response-body 200 时只回 bodyBytes（旧版实证形式）；改状态码时才带 status/headers。
-    if (status === 200 && Number($response.status || $response.statusCode) === 200) return { bodyBytes };
+    // 必须带修正后的 headers：只回 bodyBytes 时原响应的 Content-Encoding /
+    // Content-Type / Content-Length 残留，App 按旧头解析新 body 会失败、歌词消失。
     return { status: "HTTP/1.1 " + status + (status === 200 ? " OK" : ""), headers, bodyBytes };
   }
   async function lyrics(input, status, id) {
@@ -464,7 +465,7 @@
       let translated;
       try { translated = await translations(id, native.lines, native.alternatives); } catch (_) { console.log("Spotify lyrics: translation unavailable"); }
       if (!translated) return {};
-      const extra = { language: altLanguage(), lines: translated };
+      const extra = { language: altLanguage(), lines: native.lines.map((line, i) => String(translated[i] ?? line.words ?? "")) };
       if (format === "json") {
         document.lyrics.alternatives = [...native.alternatives, extra]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
