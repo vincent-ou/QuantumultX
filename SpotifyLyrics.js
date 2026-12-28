@@ -1,5 +1,5 @@
 /* Spotify 歌词 — 歌词补全与双语翻译，无官方歌词时网易云/LRCLIB 补、翻译走网易云译文或 Google 翻译（配合 Spotify.snippet 使用）
- * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试（空行曾致整首无翻译）
+ * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试；alternatives 语言码改 z1（旧版实证，zh 不显示）；Google 被 sorry 拦截时依次兜底网易云译文、MyMemory；200 时只回 bodyBytes
  * 原作者：Reukix
  * 适配版本：2026.12.24.1（模块版本，2026-12-24）
  * [mitm] hostname = spclient.wg.spotify.com, *spclient.spotify.com, *-spclient.wg.spotify.com
@@ -224,7 +224,7 @@
       const translated = lrc(result.tlyric?.lyric), alternatives = [];
       if (/^zh(?:-|$)/i.test(target) && translated.length) {
         const aligned = lines.map(line => translated.find(t => Math.abs(t.start - line.start) <= 150)?.words || "");
-        if (aligned.some(Boolean)) alternatives.push({ language: "zh", lines: aligned });
+        if (aligned.some(Boolean)) alternatives.push({ language: "z1", lines: aligned });
       }
       return { sync: words.length ? 2 : 1, lines, provider: "NeteaseMusic", providerId: String(song.id), alternatives };
     }
@@ -256,7 +256,9 @@
     if (complete) storeTrack(id, { result: null, expires: now() + 15 * 60000 });
     return null;
   }
-  const languageKey = lang => /^zh(?:-|$)/i.test(lang) ? "zh" : String(lang).toLowerCase();
+  const languageKey = lang => /^(?:zh(?:-|$)|z1$)/i.test(lang) ? "zh" : String(lang).toLowerCase();
+  // Spotify/Musixmatch 用 z1 表示简体中文（旧版百度歌词脚本实证），写 zh App 不显示翻译。
+  const altLanguage = () => languageKey(target) === "zh" ? "z1" : languageKey(target);
   async function translations(id, lines, alternatives) {
     if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target))) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
@@ -281,15 +283,68 @@
       const half = Math.ceil(chunk.length / 2);
       return [...await googleChunk(chunk.slice(0, half)), ...await googleChunk(chunk.slice(half))];
     }
-    const byWords = new Map();
-    for (const chunk of groups) {
-      const translated = await googleChunk(chunk);
-      chunk.forEach((words, i) => byWords.set(words, translated[i]));
+    const finish = output => {
+      if (!output || output.every((line, i) => line === lines[i].words)) return null;
+      storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
+      return output;
+    };
+    // 1) Google：走代理节点时常被 sorry 页拦截（302），失败走兜底。
+    try {
+      const byWords = new Map();
+      for (const chunk of groups) {
+        const translated = await googleChunk(chunk);
+        chunk.forEach((words, i) => byWords.set(words, translated[i]));
+      }
+      const output = finish(lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words));
+      if (output) return output;
+    } catch (_) { console.log("Spotify lyrics: google translation unavailable, trying fallbacks"); }
+    // 2) 网易云译文：按原文包含关系/时间轴对齐到官方行。
+    if (languageKey(target) === "zh") {
+      try {
+        const result = await external(id);
+        const alt = result?.alternatives?.find(a => languageKey(a.language) === "zh");
+        if (result && alt) {
+          let covered = 0, total = 0;
+          const output = lines.map(line => {
+            if (!line.words.trim()) return line.words;
+            total++;
+            const key = normalize(line.words);
+            let index = result.lines.findIndex(row => normalize(row.words) === key);
+            if (index < 0 && key.length >= 4) index = result.lines.findIndex(row => { const other = normalize(row.words); return other.length >= 4 && (other.includes(key) || key.includes(other)); });
+            if (index < 0 && line.start) {
+              let best = 2000;
+              result.lines.forEach((row, i) => { const diff = Math.abs(row.start - line.start); if (diff < best) { best = diff; index = i; } });
+            }
+            const translated = index >= 0 ? alt.lines[index] : "";
+            if (translated && translated.trim() && translated !== line.words) { covered++; return translated; }
+            return line.words;
+          });
+          if (total && covered / total >= 0.5) { const done = finish(output); if (done) return done; }
+        }
+      } catch (_) { console.log("Spotify lyrics: netease translation unavailable"); }
     }
-    const output = lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words);
-    if (output.every((line, i) => line === lines[i].words)) return null;
-    storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
-    return output;
+    // 3) MyMemory：免 key，单请求限长，分小块逐块翻。
+    try {
+      const byWords = new Map();
+      let chunk = [], length = 0;
+      const chunks = [];
+      for (const words of unique) {
+        if ((length + words.length > 320 || chunk.length >= 12) && chunk.length) { chunks.push(chunk); chunk = []; length = 0; }
+        chunk.push(words); length += words.length + 1;
+      }
+      if (chunk.length) chunks.push(chunk);
+      for (const part of chunks) {
+        const data = await json("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(part.join("\n")) + "&langpair=" + encodeURIComponent("en|" + target), "mymemory");
+        const translated = String(data?.responseData?.translatedText || "");
+        if (!translated || /MYMEMORY WARNING|INVALID|QUERY LENGTH LIMIT/i.test(translated)) throw new Error("mymemory unavailable");
+        const rows = translated.replace(/\r/g, "").trimEnd().split("\n");
+        if (rows.length !== part.length) throw new Error("mymemory line mismatch");
+        part.forEach((words, i) => byWords.set(words, rows[i]));
+      }
+      const output = finish(lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words));
+      if (output) return output;
+    } catch (_) { console.log("Spotify lyrics: mymemory translation unavailable"); }
+    return null;
   }
   function nativeTrack(track, expectedId) {
     const list = fields(track), gid = one(list, 1)?.payload;
@@ -379,25 +434,37 @@
     for (const key of Object.keys(headers)) if (["content-length", "content-encoding", "transfer-encoding", "content-type", "cache-control", "etag"].includes(key.toLowerCase())) delete headers[key];
     headers["Content-Type"] = format === "json" ? "application/json; charset=utf-8" : "application/x-protobuf";
     headers["Cache-Control"] = "private, no-store";
-    return { status: "HTTP/1.1 " + status + (status === 200 ? " OK" : ""), headers, bodyBytes: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) };
+    const bodyBytes = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+    // QX script-response-body 200 时只回 bodyBytes（旧版实证形式）；改状态码时才带 status/headers。
+    if (status === 200 && Number($response.status || $response.statusCode) === 200) return { bodyBytes };
+    return { status: "HTTP/1.1 " + status + (status === 200 ? " OK" : ""), headers, bodyBytes };
   }
   async function lyrics(input, status, id) {
     const accept = header($request.headers, "accept"), contentType = header($response.headers, "content-type");
-    const format = /[?&]format=json(?:&|$)/.test(url) || /application\/json/i.test(accept) || (status === 200 && /application\/json/i.test(contentType)) ? "json" : "proto";
+    let format = /[?&]format=json(?:&|$)/.test(url) || /application\/json/i.test(accept) || (status === 200 && /application\/json/i.test(contentType)) ? "json" : "proto";
     let document, native;
     if (status === 200) {
-      if (format === "json") {
+      const parseJson = () => {
         document = JSON.parse(text(input));
         const lines = document.lyrics?.lines;
-        if (Array.isArray(lines) && lines.length <= MAX_LINES && lines.some(line => String(line.words || "").trim())) native = { lines: lines.map(line => ({ start: Number(line.startTimeMs) || 0, words: String(line.words || "") })), alternatives: document.lyrics.alternatives || [] };
-      } else native = readLyrics(input);
+        if (Array.isArray(lines) && lines.length <= MAX_LINES && lines.some(line => String(line.words || "").trim())) return { lines: lines.map(line => ({ start: Number(line.startTimeMs) || 0, words: String(line.words || "") })), alternatives: document.lyrics.alternatives || [] };
+        return null;
+      };
+      try { native = format === "json" ? parseJson() : readLyrics(input); } catch (_) { native = null; }
+      if (!native) {
+        // Accept 头可能误导格式判断，另一种格式再试一次，别整首放弃。
+        try {
+          const other = format === "json" ? readLyrics(input) : parseJson();
+          if (other?.lines?.some(line => line.words.trim())) { native = other; format = format === "json" ? "proto" : "json"; }
+        } catch (_) { /* keep native null */ }
+      }
       if (native && !native.lines.some(line => line.words.trim())) native = null;
     }
     if (native) {
       let translated;
       try { translated = await translations(id, native.lines, native.alternatives); } catch (_) { console.log("Spotify lyrics: translation unavailable"); }
       if (!translated) return {};
-      const extra = { language: languageKey(target), lines: translated };
+      const extra = { language: altLanguage(), lines: translated };
       if (format === "json") {
         document.lyrics.alternatives = [...native.alternatives, extra]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
@@ -410,7 +477,7 @@
     // Clone cached data so a request with translation disabled cannot erase it.
     const output = { ...result, alternatives: translate ? [...result.alternatives] : [] };
     if (translate) {
-      try { const translated = await translations(id, result.lines, output.alternatives); if (translated) output.alternatives.push({ language: languageKey(target), lines: translated }); }
+      try { const translated = await translations(id, result.lines, output.alternatives); if (translated) output.alternatives.push({ language: altLanguage(), lines: translated }); }
       catch (_) { console.log("Spotify lyrics: translation unavailable"); }
     }
     if (format === "json") return response(utf8(JSON.stringify({ lyrics: {
