@@ -7543,7 +7543,9 @@ const OVERRIDE_ASSIGNED_VALUES = [
       externalRealm: "exp-planner",
       externalRealmId: "1231502",
     },
-    boolValue: {},
+    boolValue: {
+      value: true,
+    },
   },
   {
     propertyId: {
@@ -16761,6 +16763,8 @@ function overrideAssignedValues(target, preserveUnspecified = false) {
 
 function processMapObj(accountAttributesMapObj, assignedValuesMapObj) {
   //modifyAssignedValues(assignedValuesMapObj);
-  overrideAssignedValues(assignedValuesMapObj);
+  // 加强（2026-12-29）：保留服务器下发、快照里没有的新开关（如歌词预览 lyric previews），
+  // 只覆盖快照已知项；与 resolver 路径的 preserveUnspecified=true 一致。原版整表替换会丢新开关。
+  overrideAssignedValues(assignedValuesMapObj, true);
   modifyAttributes(accountAttributesMapObj);
 }
