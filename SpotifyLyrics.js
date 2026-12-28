@@ -16,7 +16,7 @@
   const translate = args.Translate !== "false";
   const target = /^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$/.test(args.TargetLanguage || "") ? args.TargetLanguage : "zh-CN";
   const url = String($request.url || "");
-  const deadline = now() + (/\/scrollsita\//.test(url) ? 3500 : 15000);
+  const deadline = now() + (/\/scrollsita\//.test(url) ? 3500 : 9000); // 加强：缩短总预算，超时透传原歌词
 
   function bytes(value) {
     if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -147,7 +147,7 @@
       const headers = { "User-Agent": "Spotify-Lyrics/1.0", Accept: "application/json,text/html" };
       if (vendor === "netease") headers.Referer = "https://music.163.com/";
       // Construct fresh headers: never forward Spotify tokens, cookies or device IDs.
-      $task.fetch({ url: address, method: "GET", headers, timeout: Math.max(1000, Math.min(4000, deadline - now())) }).then(response => {
+      $task.fetch({ url: address, method: "GET", headers, timeout: Math.max(1, Math.min(4, Math.floor((deadline - now()) / 1000))) }).then(response => {
         const body = response.body;
         const status = Number(response?.status || response?.statusCode);
         if (status === 429 || status === 503) {
@@ -224,7 +224,7 @@
       const translated = lrc(result.tlyric?.lyric), alternatives = [];
       if (/^zh(?:-|$)/i.test(target) && translated.length) {
         const aligned = lines.map(line => translated.find(t => Math.abs(t.start - line.start) <= 150)?.words || "");
-        if (aligned.some(Boolean)) alternatives.push({ language: "zh", lines: aligned });
+        if (aligned.some(Boolean)) alternatives.push({ language: "z1", lines: aligned });
       }
       return { sync: words.length ? 2 : 1, lines, provider: "NeteaseMusic", providerId: String(song.id), alternatives };
     }
@@ -256,26 +256,48 @@
     if (complete) storeTrack(id, { result: null, expires: now() + 15 * 60000 });
     return null;
   }
-  const languageKey = lang => /^zh(?:-|$)/i.test(lang) ? "zh" : String(lang).toLowerCase();
+  const languageKey = lang => /^(?:zh(?:-|$)|z1$)/i.test(lang) ? "z1" : String(lang).toLowerCase();
   async function translations(id, lines, alternatives) {
     if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target))) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
     if (saved?.source === source && saved.expires > now()) return saved.lines;
+    // 加强：只送非空去重行，空行/重复行不送，避免整首行数对不上放弃翻译
+    const uniq = [...new Set(lines.map(l => l.words).filter(w => w.trim()))];
+    if (!uniq.length || uniq.some(w => w.length > 900)) return null;
+    const map = new Map();
+    async function google(chunk) {
+      const data = await json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(target) + "&dt=t&q=" + encodeURIComponent(chunk.join("\n")), "google");
+      const out = data?.[0]?.map(row => row?.[0] || "").join("").replace(/\r/g, "").trimEnd().split("\n");
+      if (!out || out.length !== chunk.length) throw new Error("line mismatch");
+      chunk.forEach((w, i) => map.set(w, out[i]));
+    }
+    async function mymemory(chunk) {
+      for (const w of chunk) {
+        const data = await json("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(w) + "&langpair=autodetect|" + encodeURIComponent(target), "mymemory");
+        const t = data?.responseData?.translatedText;
+        if (!t) throw new Error("mymemory unavailable");
+        map.set(w, t);
+      }
+    }
     const groups = []; let group = [], length = 0;
-    for (const line of lines) {
-      if (line.words.length > 900) return null;
-      if (length + line.words.length > 900 && group.length) { groups.push(group); group = []; length = 0; }
-      group.push(line.words); length += line.words.length + 1;
+    for (const w of uniq) {
+      if (length + w.length > 900 && group.length) { groups.push(group); group = []; length = 0; }
+      group.push(w); length += w.length + 1;
     }
     if (group.length) groups.push(group);
     if (groups.length > 5) return null;
-    const output = [];
     for (const chunk of groups) {
-      const data = await json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(target) + "&dt=t&q=" + encodeURIComponent(chunk.join("\n")), "google");
-      const translated = data?.[0]?.map(row => row?.[0] || "").join("").replace(/\r/g, "").trimEnd().split("\n");
-      if (!translated || translated.length !== chunk.length) return null;
-      output.push(...translated);
+      try { await google(chunk); }
+      catch (_) {
+        // Google 被拦/行数对不上：拆半重试一次，再不行 MyMemory 兜底（均免 key）
+        let done = false;
+        if (chunk.length > 1) {
+          try { const half = Math.ceil(chunk.length / 2); await google(chunk.slice(0, half)); await google(chunk.slice(half)); done = true; } catch (_) {}
+        }
+        if (!done) await mymemory(chunk);
+      }
     }
+    const output = lines.map(l => l.words.trim() ? (map.get(l.words) || "") : "");
     if (output.every((line, i) => line === lines[i].words)) return null;
     storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
     return output;
@@ -388,10 +410,10 @@
       if (!translated) return {};
       const extra = { language: languageKey(target), lines: translated };
       if (format === "json") {
-        document.lyrics.alternatives = [...native.alternatives, extra]; document.lyrics.showTranslation = true;
+        document.lyrics.alternatives = [...native.alternatives.filter(a => languageKey(a.language) !== "z1"), extra]; document.lyrics.showTranslation = true;
         return response(utf8(JSON.stringify(document)), 200, format);
       }
-      const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0)).map(f => f.raw), scalar(8, 1), alternative(extra)]);
+      const payload = join([...native.list.filter(f => !(f.number === 8 && f.wire === 0) && !(f.number === 9 && f.wire === 2 && languageKey(str(fields(f.payload), 1)) === "z1")).map(f => f.raw), scalar(8, 1), alternative(extra)]);
       return response(join(native.top.map(f => f === native.lyric ? blob(1, payload) : f.raw)), 200, format);
     }
     const result = await external(id);
