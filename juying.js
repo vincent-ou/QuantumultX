@@ -1,9 +1,11 @@
 /* 聚影 — 每日自动签到（个人 API Key 官方接口，随机延迟防封）
-   清理整理：Muse — 2026-12-25
+   清理整理：Muse — 2026-12-28
    原作者：Muse
    适配版本：jying.top 个人 Key 接口（2026-12-25 实测：签到成功 +5 积分、5 EXP）
    说明：
    - 官方个人 Key 接口，无需 AppID：POST /api/key/v1/checkin/do/，Header X-API-Key，请求体 {}
+   - 接口无积分余额字段：通知余额按累计签到天数推算并在本地累加（未计积分消费与其他来源），
+     若接口以后返回余额字段则优先用真实余额
    - Key 在 BoxJS「聚影签到」里填，只存本地，不要写进仓库
    - 每天只签一次，10:05 主跑、20:05 保底；随机延迟 1~30 分钟（BoxJS 开关）
    - 站点直连可达（2026-12-25 实测），不用海外分流；若本地网络打不开，再把 jying.top 并入 ProxyFilter.list
@@ -16,7 +18,9 @@ const PREF = {
   key: "juying_api_key",
   delay: "juying_delay",
   last: "juying_last_sign_date",
-  ua: "juying_ua"
+  ua: "juying_ua",
+  balance: "juying_points_balance",
+  balanceDays: "juying_points_balance_days"
 };
 const UA_POOL = [
   "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
@@ -66,6 +70,48 @@ function req(method, path, key, body) {
   });
 }
 
+// 接口无余额字段（2026-12-28 核开发者手册：签到只返回 points_awarded / my_total_days）。
+// 先找可能的真实余额字段，找不到按累计天数推算并本地累加，避免奖励变动时整体重算。
+function realBalance(j) {
+  const names = ["points_balance", "balance_points", "my_points", "total_points",
+    "current_points", "user_points", "points", "balance", "credits", "credit"];
+  const objs = [j, j.data, j.user, j.account].filter((o) => o && typeof o === "object");
+  for (const o of objs) {
+    for (const n of names) {
+      const v = Number(o[n]);
+      if (o[n] !== undefined && o[n] !== null && o[n] !== "" && isFinite(v)) return v;
+    }
+  }
+  return null;
+}
+function fmtNum(v) { return String(Math.round(v * 100) / 100); }
+function balanceBody(j, awarded) {
+  const days = Number(j.my_total_days);
+  const hasDays = j.my_total_days !== undefined && isFinite(days);
+  const perDay = Number(awarded) > 0 ? Number(awarded)
+    : (Number(j.reward_points) > 0 ? Number(j.reward_points) : 5);
+  let balance = realBalance(j);
+  if (balance === null) {
+    const stored = parseFloat(prefGet(PREF.balance));
+    const storedDays = parseInt(prefGet(PREF.balanceDays), 10);
+    if (isFinite(stored) && isFinite(storedDays) && hasDays && days >= storedDays) {
+      balance = stored + (days - storedDays) * perDay;
+    } else if (hasDays) {
+      balance = days * perDay;
+    } else if (isFinite(stored)) {
+      balance = stored + (Number(awarded) > 0 ? Number(awarded) : 0);
+    }
+  }
+  if (balance !== null && isFinite(balance)) {
+    prefSet(PREF.balance, String(balance));
+    if (hasDays) prefSet(PREF.balanceDays, String(days));
+  }
+  const parts = [];
+  if (balance !== null && isFinite(balance)) parts.push("余额 " + fmtNum(balance) + " 积分");
+  if (hasDays) parts.push("累计 " + days + " 天");
+  return parts.join(" · ");
+}
+
 async function main() {
   if (prefGet(PREF.last) === todayStr()) {
     log("今日已签，跳过");
@@ -101,14 +147,13 @@ async function main() {
     return;
   }
   const j = r.json || {};
-  const days = j.my_total_days !== undefined ? "累计签到 " + j.my_total_days + " 天" : "";
   if (r.status === 200 && j.status === "success") {
     prefSet(PREF.last, todayStr());
     const pts = j.points_awarded !== undefined ? j.points_awarded : (j.reward_points !== undefined ? j.reward_points : "");
-    notify("✅ 签到成功" + (pts !== "" ? " +" + pts + " 积分" : ""), days);
+    notify("✅ 签到成功" + (pts !== "" ? " +" + pts + " 积分" : ""), balanceBody(j, pts));
   } else if (j.checked_today || /已签到/.test(j.message || "")) {
     prefSet(PREF.last, todayStr());
-    notify("✅ 今日已签到", days);
+    notify("✅ 今日已签到", balanceBody(j, ""));
   } else if (r.status === 401 || r.status === 403) {
     notify("❌ 签到失败", "API Key 无效或已重置，BoxJS 里更新 Key");
   } else {
