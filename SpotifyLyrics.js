@@ -1,5 +1,5 @@
 /* Spotify 歌词 — 歌词补全与双语翻译，无官方歌词时网易云/LRCLIB 补、翻译走网易云译文或 Google 翻译（配合 Spotify.snippet 使用）
- * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes
+ * 清理整理：Muse — 2026-12-29 由 Reukix 的 Surge 模块转 Quantumult X 原生；参数写死歌词开/中文翻译开，存储改 $prefs、请求改 $task.fetch、二进制改 bodyBytes；翻译只送非空去重行、行数对不上拆半重试（空行曾致整首无翻译）
  * 原作者：Reukix
  * 适配版本：2026.12.24.1（模块版本，2026-12-24）
  * [mitm] hostname = spclient.wg.spotify.com, *spclient.spotify.com, *-spclient.wg.spotify.com
@@ -261,21 +261,32 @@
     if (!translate || alternatives.some(a => languageKey(a.language) === languageKey(target))) return null;
     const source = lines.map(line => line.words).join("\n"), saved = cache().tracks[id]?.translations?.[target];
     if (saved?.source === source && saved.expires > now()) return saved.lines;
+    // Only non-empty, de-duplicated lines go to Google: blank lyric lines are
+    // swallowed in its response, which used to fail the line-count check and
+    // drop the whole translation.
+    const unique = [...new Set(lines.map(line => line.words).filter(words => words.trim()))];
+    if (!unique.length || unique.some(words => words.length > 900)) return null;
     const groups = []; let group = [], length = 0;
-    for (const line of lines) {
-      if (line.words.length > 900) return null;
-      if (length + line.words.length > 900 && group.length) { groups.push(group); group = []; length = 0; }
-      group.push(line.words); length += line.words.length + 1;
+    for (const words of unique) {
+      if ((length + words.length > 900 || group.length >= 40) && group.length) { groups.push(group); group = []; length = 0; }
+      group.push(words); length += words.length + 1;
     }
     if (group.length) groups.push(group);
     if (groups.length > 5) return null;
-    const output = [];
-    for (const chunk of groups) {
+    async function googleChunk(chunk) {
       const data = await json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(target) + "&dt=t&q=" + encodeURIComponent(chunk.join("\n")), "google");
       const translated = data?.[0]?.map(row => row?.[0] || "").join("").replace(/\r/g, "").trimEnd().split("\n");
-      if (!translated || translated.length !== chunk.length) return null;
-      output.push(...translated);
+      if (translated.length === chunk.length) return translated;
+      if (chunk.length === 1) return [translated.join(" ").trim() || chunk[0]];
+      const half = Math.ceil(chunk.length / 2);
+      return [...await googleChunk(chunk.slice(0, half)), ...await googleChunk(chunk.slice(half))];
     }
+    const byWords = new Map();
+    for (const chunk of groups) {
+      const translated = await googleChunk(chunk);
+      chunk.forEach((words, i) => byWords.set(words, translated[i]));
+    }
+    const output = lines.map(line => line.words.trim() ? (byWords.get(line.words) ?? line.words) : line.words);
     if (output.every((line, i) => line === lines[i].words)) return null;
     storeTrack(id, { translations: { ...(cache().tracks[id]?.translations || {}), [target]: { source, lines: output, expires: now() + 7 * DAY } } });
     return output;
