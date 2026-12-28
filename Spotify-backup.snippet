@@ -1,0 +1,12 @@
+# Spotify（旧版备份）— 规则（配合 SpotifyProto-backup.js、SpotifyJson-backup.js、SpotifyHeader-backup.js 使用）
+# 原作者：app2smile
+# 适配版本：未注明
+# 部分解锁 Premium；音质不能设置为超高；建议登录后再打开脚本，重启 App 等待生效
+
+^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/user-customization-service\/v1\/customize$ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyHeader-backup.js
+^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/(bootstrap\/v1\/bootstrap|user-customization-service\/v1\/customize)$ url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyProto-backup.js
+^https:\/\/(spclient\.wg\.spotify\.com|.*-spclient\.spotify\.com(:443)?)\/(artistview\/v1\/artist|album-entity-view\/v2\/album)\/ url script-request-header https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/SpotifyJson-backup.js
+
+[mitm]
+hostname = spclient.wg.spotify.com, *spclient.spotify.com
+# 备注：2026-12-29 旧版改名备份，新版见 Spotify.snippet；与新版二选一，不要同时启用。
