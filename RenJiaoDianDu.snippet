@@ -1,0 +1,9 @@
+# 人教点读 — 规则（配合 renjiaodiandu.js 使用）
+# 原作者：Yu9191
+# 适配版本：未注明
+# 清理整理：Muse — 2026-12-29 自托管，去除推广与原仓库链接。
+
+^https?:\/\/.*\.mypep\.cn\/(thirdPartyService\/book_init(_v3)?\.json|user\/ak\/pep_click\/user\/.*\/userinfo\.json|loginvcode|unit\/encrypt\/detail) url script-response-body https://raw.githubusercontent.com/vincent-ou/QuantumultX/refs/heads/main/renjiaodiandu.js
+
+[mitm]
+hostname = *.mypep.cn
