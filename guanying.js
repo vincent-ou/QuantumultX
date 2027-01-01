@@ -262,15 +262,63 @@ async function sessionAlive(base, cookie) {
 }
 
 // ---------- 主流程 ----------
+// 中文域名转 punycode（QX 无 URL/IDNA 转换，发布页清单是中文域名）
+function punyLabel(label) {
+  if (/^[\x00-\x7f]*$/.test(label)) return label;
+  const input = [];
+  for (let i = 0; i < label.length; i++) input.push(label.codePointAt(i));
+  let output = input.filter((c) => c < 128).map((c) => String.fromCharCode(c)).join("");
+  const basic = output.length;
+  if (basic) output += "-";
+  let n = 128, delta = 0, bias = 72, handled = basic;
+  const adapt = (d, numPoints, first) => {
+    d = first ? Math.floor(d / 700) : Math.floor(d / 2);
+    d += Math.floor(d / numPoints);
+    let k = 0;
+    while (d > 455) { d = Math.floor(d / 35); k += 36; }
+    return k + Math.floor(36 * d / (d + 38));
+  };
+  while (handled < input.length) {
+    let m = Infinity;
+    for (const c of input) if (c >= n && c < m) m = c;
+    delta += (m - n) * (handled + 1);
+    n = m;
+    for (const c of input) {
+      if (c < n) delta++;
+      else if (c === n) {
+        let q = delta;
+        for (let k = 36; ; k += 36) {
+          const t = k <= bias ? 1 : (k >= bias + 26 ? 26 : k - bias);
+          if (q < t) break;
+          output += "abcdefghijklmnopqrstuvwxyz0123456789"[t + ((q - t) % (36 - t))];
+          q = Math.floor((q - t) / (36 - t));
+        }
+        output += "abcdefghijklmnopqrstuvwxyz0123456789"[q];
+        bias = adapt(delta, handled + 1, handled === basic);
+        delta = 0;
+        handled++;
+      }
+    }
+    delta++; n++;
+  }
+  return "xn--" + output;
+}
+function toPunycode(host) {
+  return host.split(".").map(punyLabel).join(".");
+}
+
 async function fetchNewDomains() {
-  // 域名全失效时去发布页（挂了.com）抓新域名
-  const r = await httpReq("https://xn--ykq321c.com", "GET", "");
+  // 域名全失效时去发布页（挂了.com）抓新域名：清单不在首页 HTML 里，
+  // 要先走 /auth?count=1 拿 Cookie，再抓 check.js 解析 urlData
+  const auth = await httpReq("https://xn--ykq321c.com/auth?count=1", "GET", "");
+  const cookie = auth ? mergeCookie("", collectSetCookies(auth.headers)) : "";
+  const r = await httpReq("https://xn--ykq321c.com/check.js", "GET", cookie);
   if (!r || !r.body) return [];
   const found = [];
-  const re = /https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi;
+  const re = /url\s*:\s*['"]https?:\/\/([^/'"]+)['"]/gi;
   let m;
   while ((m = re.exec(r.body)) !== null) {
-    const d = m[1].toLowerCase();
+    const d = toPunycode(m[1].toLowerCase());
     if (DOMAINS.indexOf(d) === -1 && found.indexOf(d) === -1 && !/google|baidu|cloudflare|xn--ykq321c/.test(d)) found.push(d);
   }
   return found.slice(0, 5);
