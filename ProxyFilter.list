@@ -22,3 +22,5 @@ host-suffix, railgun.info, proxy
 
 # RE0
 host-suffix, re0.me, proxy
+# Gemini API（快捷指令搜题）
+host, generativelanguage.googleapis.com, proxy
